@@ -125,7 +125,20 @@ L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_M
   attribution:"© Esri, HERE, Garmin, FAO, NOAA, USGS | Map data © OpenStreetMap contributors"
 }).addTo(map);
 
-const markerLayer=L.layerGroup().addTo(map);
+const markerLayer=typeof L.markerClusterGroup==="function"
+  ?L.markerClusterGroup({
+    showCoverageOnHover:false,
+    spiderfyOnMaxZoom:true,
+    zoomToBoundsOnClick:true,
+    maxClusterRadius:42,
+    disableClusteringAtZoom:8,
+    iconCreateFunction:cluster=>L.divIcon({
+      html:`<span>${cluster.getChildCount()}</span>`,
+      className:"rangyatra-cluster",
+      iconSize:[38,38]
+    })
+  }).addTo(map)
+  :L.layerGroup().addTo(map);
 
 // Category colour scheme — used for BOTH the pin markers and the legend,
 // so what the legend promises is what the map actually shows.
