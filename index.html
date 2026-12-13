@@ -16,6 +16,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 rx=%2214%22 fill=%22%233b2018%22/%3E%3Cpath d=%22M32 8 51 32 32 56 13 32Z%22 fill=%22%23c6923b%22/%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%229%22 fill=%22%23fbf5e9%22/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -32,7 +33,8 @@
   <aside class="sidebar">
     <h2 class="section-title">Explore the Map</h2>
     <div class="small">Select a tradition, search a place, or click any marker. Each popup shows a real photograph of the location, its art tradition and historical context.</div>
-    <input id="search" class="search" placeholder="Search art, place or state…" oninput="renderList()">
+    <label class="sr-only" for="search">Search art, place or state</label>
+    <input id="search" class="search" type="search" placeholder="Search art, place or state…" oninput="renderList()" autocomplete="off">
     <div class="filters" id="filters">
       <button class="filter active" onclick="setFilter('All',this)">All</button>
       <button class="filter" onclick="setFilter('Painting',this)">Painting</button>
@@ -41,6 +43,7 @@
       <button class="filter" onclick="setFilter('Folk',this)">Folk</button>
       <button class="filter" onclick="setFilter('Craft',this)">Craft</button>
     </div>
+    <button class="reset-map" type="button" onclick="resetMapView()">↺ Reset map view</button>
     <div class="stats">
       <div class="stat"><b id="count">16</b><span>ART LOCATIONS</span></div>
       <div class="stat"><b id="stateCount">11</b><span>STATES / REGIONS</span></div>
@@ -49,10 +52,11 @@
       <div class="ftitle">★ Featured Heritage Sites</div>
       <div class="featured-chips" id="featuredChips"></div>
     </div>
-    <div class="location-list" id="locationList"></div>
+    <div class="results-status" id="resultsStatus" role="status" aria-live="polite"></div>
+    <div class="location-list" id="locationList" aria-label="Art locations"></div>
     <div class="credit"><b>How to use:</b> Zoom with + / −, drag the map, then click a marker to reveal the art tradition and historical context. Gold-starred cards mark major heritage sites.</div>
   </aside>
-  <main id="map"></main>
+  <main id="map" role="application" aria-label="Interactive map of Indian art and heritage locations"></main>
 </div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="app.js" defer></script>
