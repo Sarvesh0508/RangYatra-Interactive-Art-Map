@@ -123,3 +123,24 @@ header.collapsed .header-toggle{transform:rotate(180deg)}
   #map{min-height:600px}
   h1{font-size:44px}
 }
+
+/* Compact, sticky masthead: starts minimized and stays available while scrolling. */
+#siteHeader{
+  position:sticky;
+  top:0;
+  z-index:1200;
+  isolation:isolate;
+}
+#siteHeader.collapsed{
+  padding:10px 6vw;
+  min-height:58px;
+}
+#siteHeader.collapsed .brand{font-size:10px;letter-spacing:2px}
+#siteHeader.collapsed h1{font-size:27px;line-height:1;margin:2px 0 0}
+#siteHeader.collapsed .header-toggle{top:10px;right:6vw}
+#siteHeader:not(.collapsed) .header-toggle{top:16px}
+@media(max-width:850px){
+  #siteHeader.collapsed{padding:9px 5vw;min-height:54px}
+  #siteHeader.collapsed h1{font-size:24px}
+  #siteHeader.collapsed .header-toggle{right:5vw}
+}
