@@ -285,3 +285,27 @@ function toggleHeader(){
   btn.title=collapsed?"Expand header":"Minimize header";
   setTimeout(()=>map.invalidateSize(),380);
 }
+
+
+// Keep the title bar compact by default and whenever the visitor scrolls down.
+(function setupHeaderAutoCollapse(){
+  const header=document.getElementById("siteHeader");
+  const button=document.getElementById("headerToggle");
+  let ticking=false;
+  function collapseHeader(){
+    if(window.scrollY>70 && !header.classList.contains("collapsed")){
+      header.classList.add("collapsed");
+      button.textContent="▼";
+      button.title="Expand header";
+      button.setAttribute("aria-label","Expand header");
+      button.setAttribute("aria-expanded","false");
+      setTimeout(()=>map.invalidateSize(),380);
+    }
+    ticking=false;
+  }
+  window.addEventListener("scroll",()=>{
+    if(!ticking){window.requestAnimationFrame(collapseHeader);ticking=true;}
+  },{passive:true});
+  // Recalculate Leaflet's viewport after the initial compact layout is applied.
+  requestAnimationFrame(()=>map.invalidateSize());
+})();
