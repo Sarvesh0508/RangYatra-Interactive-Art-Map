@@ -155,3 +155,29 @@ header.collapsed .header-toggle{transform:none}
   #siteHeader.collapsed h1{font-size:24px}
   #siteHeader.collapsed .header-toggle{right:5vw}
 }
+
+
+/* Accessibility, responsive controls and clear search feedback. */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+:where(button,input,.place,.fchip,.filter):focus-visible{outline:3px solid #1d5f91;outline-offset:3px;z-index:3}
+.search{color:var(--ink)}
+.search::placeholder{color:#76665b;opacity:1}
+.reset-map{width:100%;border:1px solid #b99b70;background:#fff9ee;color:#563b28;border-radius:10px;padding:9px 12px;font:600 12px "DM Sans",sans-serif;cursor:pointer;margin:8px 0 4px}
+.reset-map:hover{background:#f2dfc2}
+.results-status{font-size:11px;color:#65564b;margin:4px 0 8px;min-height:16px}
+.empty-state{padding:14px;border:1px dashed #b99b70;border-radius:10px;color:#65564b;font-size:12px;line-height:1.5}
+.location-list{max-height:none;overflow:visible}
+.place{width:100%;text-align:left;font:inherit;color:inherit}
+.place .name,.place .art,.place .state{display:block}
+.fchip{font:inherit}
+.filter{color:#49382d}
+.filter.active{color:#fff}
+.leaflet-control-zoom a{color:#38271d!important}
+@media(max-width:850px){
+  .sidebar{padding:18px 5vw}
+  .location-list{max-height:260px;overflow-y:auto}
+  #map{height:min(64dvh,580px);min-height:360px}
+  .leaflet-control-zoom{margin-top:12px!important;margin-right:12px!important}
+  .legend{max-width:150px;font-size:10px;padding:9px 10px}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important}}
