@@ -51,9 +51,13 @@ RangYatra-Interactive-Art-Map/
 ├── styles.css
 ├── app.js
 ├── package.json
+├── CONTRIBUTING.md
+├── SECURITY.md
 ├── tests/
 │   └── app.test.js
-└── .github/workflows/quality.yml
+└── .github/workflows/
+    ├── quality.yml
+    └── lighthouse.yml
 ```
 
 The HTML, styles and application logic are maintained separately. Automated checks run with Node.js's built-in test runner and GitHub Actions.
@@ -73,7 +77,7 @@ An internet connection is needed for map tiles, external images and CDN assets. 
 Node.js 22 or newer is recommended for the zero-dependency quality checks. No runtime package installation is required.
 
 ```bash
-npm test
+npm run check
 ```
 
 GitHub Actions runs the same test command on pushes to the default branch and the upgrade branch, and on pull requests targeting the default branch. The automated suite is a regression check; it does not replace browser testing.
@@ -103,7 +107,7 @@ Connect the GitHub repository to Vercel and deploy from `main`. Use preview depl
 
 ## Known limitations
 
-- Location data is embedded in the HTML rather than loaded from a content-management system.
+- Location data is maintained in `app.js` rather than loaded from a content-management system.
 - Image availability and metadata depend on Wikipedia's public REST endpoint.
 - Map rendering depends on an external tile provider and an internet connection.
 - The automated suite covers selected regression checks. The checklist above covers additional browser behaviour that still requires manual verification.
