@@ -181,3 +181,6 @@ header.collapsed .header-toggle{transform:none}
   .legend{max-width:150px;font-size:10px;padding:9px 10px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important}}
+
+.rangyatra-cluster{background:rgba(198,146,59,.28);border:2px solid #fffaf0;border-radius:50%;color:#fffaf0;display:flex;align-items:center;justify-content:center;font:700 13px "DM Sans",sans-serif;box-shadow:0 3px 10px rgba(30,18,10,.35)}
+.rangyatra-cluster span{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#7c3524}
