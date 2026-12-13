@@ -72,7 +72,7 @@ const places = [
   {
     name:"Srinagar", lat:34.0837, lng:74.7973, state:"Jammu & Kashmir",
     art:"Kashmiri decorative arts", category:"Craft",
-    wiki:"Srinagar",
+    wiki:"Kashmir_papier-mâché",
     icon:"❉", era:"Long regional tradition, flourished under Sultanate patronage",
     desc:"Set beside Dal Lake, Srinagar carries a decorative-art heritage shaped by Persian and Central Asian influence introduced under 14th-century Sultanate rule. Its craftspeople are known for intricate papier-mâché with hand-painted floral motifs, fine walnut-wood carving, pashmina and silk weaving, and elaborate carpet and shawl embroidery."
   },
@@ -113,272 +113,547 @@ const places = [
   }
 ];
 
-let activeFilter="All";
-const DEFAULT_MAP_VIEW={center:[22.5,79.5],zoom:5};
-const map=L.map("map",{zoomControl:false,minZoom:3,maxZoom:18,worldCopyJump:true}).setView(DEFAULT_MAP_VIEW.center,DEFAULT_MAP_VIEW.zoom);
-L.control.zoom({position:"topright"}).addTo(map);
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, ch => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[ch]);
+}
 
-// Reliable, key-free tile source (Esri World Street Map) — avoids both the
-// OSM standard-tile usage-policy 403 errors and Carto's newer API-key requirement.
-L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",{
-  maxZoom:18,
-  attribution:"© Esri, HERE, Garmin, FAO, NOAA, USGS | Map data © OpenStreetMap contributors"
+function sanitizeImageUrl(url) {
+  if (!url) return "";
+  try {
+    const parsed = new URL(String(url));
+    return parsed.protocol === "https:" ? parsed.href : "";
+  } catch (e) {
+    return "";
+  }
+}
+
+function prefersReducedMotion() {
+  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+let activeFilter = "All";
+let lastPopupTrigger = null;
+let focusMoveHandler = null;
+let focusToken = 0;
+
+const DEFAULT_MAP_VIEW = { center: [22.5, 79.5], zoom: 5 };
+const MAP_BOUNDS = [[-15, 25], [58, 130]];
+const map = L.map("map", {
+  zoomControl: false,
+  minZoom: 4,
+  maxZoom: 16,
+  maxBounds: MAP_BOUNDS,
+  maxBoundsViscosity: 0.7,
+  worldCopyJump: false
+}).setView(DEFAULT_MAP_VIEW.center, DEFAULT_MAP_VIEW.zoom);
+
+L.control.zoom({ position: "topright" }).addTo(map);
+
+// Reliable, key-free tile source (Esri World Street Map) capped at native z=16
+// (maxZoom: 17 allows detectRetina: true to keep tiles mounted at map z=16).
+L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+  minZoom: 4,
+  maxZoom: 17,
+  maxNativeZoom: 16,
+  detectRetina: true,
+  attribution: "© Esri, HERE, Garmin, FAO, NOAA, USGS | Map data © OpenStreetMap contributors"
 }).addTo(map);
 
-const markerLayer=typeof L.markerClusterGroup==="function"
-  ?L.markerClusterGroup({
-    showCoverageOnHover:false,
-    spiderfyOnMaxZoom:true,
-    zoomToBoundsOnClick:true,
-    maxClusterRadius:42,
-    disableClusteringAtZoom:8,
-    iconCreateFunction:cluster=>L.divIcon({
-      html:`<span>${cluster.getChildCount()}</span>`,
-      className:"rangyatra-cluster",
-      iconSize:[38,38]
-    })
+const markerLayer = typeof L.markerClusterGroup === "function"
+  ? L.markerClusterGroup({
+    showCoverageOnHover: false,
+    spiderfyOnMaxZoom: true,
+    zoomToBoundsOnClick: true,
+    maxClusterRadius: 42,
+    disableClusteringAtZoom: 8,
+    iconCreateFunction: cluster => {
+      const count = cluster.getChildCount();
+      return L.divIcon({
+        html: `<span aria-hidden="true">${count}</span>`,
+        className: "rangyatra-cluster",
+        iconSize: [38, 38]
+      });
+    }
   }).addTo(map)
-  :L.layerGroup().addTo(map);
+  : L.layerGroup().addTo(map);
+
+if (typeof markerLayer.on === "function") {
+  markerLayer.on("animationend", labelClusterMarkers);
+  map.on("zoomend", labelClusterMarkers);
+}
+
+function labelClusterMarkers() {
+  document.querySelectorAll(".rangyatra-cluster").forEach(el => {
+    const countText = el.textContent.trim();
+    if (countText) {
+      el.setAttribute("aria-label", `${countText} art locations in this area, click to zoom or expand`);
+    }
+  });
+}
 
 // Category colour scheme — used for BOTH the pin markers and the legend,
 // so what the legend promises is what the map actually shows.
-const categoryColors={
-  Painting:"#9b3d27",
-  Sculpture:"#6d3a22",
-  Architecture:"#c6923b",
-  Folk:"#4f6658",
-  Craft:"#5b3d6e"
+const categoryColors = {
+  Painting: "#9b3d27",
+  Sculpture: "#6d3a22",
+  Architecture: "#c6923b",
+  Folk: "#4f6658",
+  Craft: "#5b3d6e"
 };
 
-function categoryIcon(p){
-  const c=categoryColors[p.category]||"#9b3d27";
+function categoryIcon(p) {
+  const c = categoryColors[p.category] || "#9b3d27";
   return L.divIcon({
-    className:"",
-    html:`<div style="width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);
+    className: "",
+    html: `<div style="width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);
             background:${c};border:2px solid #fffaf0;box-shadow:0 3px 8px rgba(30,18,10,.4);
-            display:flex;align-items:center;justify-content:center;">
-            <span style="transform:rotate(45deg);color:#fff;font-size:13px;line-height:1;">${p.icon}</span>
+            display:flex;align-items:center;justify-content:center;" aria-hidden="true">
+            <span style="transform:rotate(45deg);color:#fff;font-size:13px;line-height:1;">${escapeHtml(p.icon)}</span>
           </div>`,
-    iconSize:[30,30],
-    iconAnchor:[15,30],
-    popupAnchor:[0,-30]
+    iconSize: [30, 30],
+    iconAnchor: [15, 30],
+    popupAnchor: [0, -30]
   });
 }
 
-function popup(p){
-  const photoInner = p.image
-    ? `<img src="${p.image}" alt="${p.name} location photograph"
-         onerror="this.onerror=null; this.style.display='none'; this.parentElement.classList.add('photo-fallback'); this.parentElement.innerHTML='<span style=&quot;font-size:42px&quot;>${p.icon}</span>';">`
-    : `<span style="font-size:42px">${p.icon}</span>`;
-  const photoClass = p.image ? "popup-photo" : "popup-photo photo-fallback";
+function getPopupOptions() {
+  const viewportWidth = document.documentElement?.clientWidth || window.innerWidth;
+  const narrow = window.innerWidth <= 850;
+  return {
+    autoPan: true,
+    keepInView: true,
+    maxWidth: narrow ? Math.max(200, Math.min(280, viewportWidth - 68)) : 320,
+    autoPanPaddingTopLeft: narrow ? [12, 16] : [18, 24],
+    autoPanPaddingBottomRight: narrow ? [56, 48] : [56, 28]
+  };
+}
+
+function popup(p) {
+  const safeName = escapeHtml(p.name);
+  const safeCategory = escapeHtml(p.category);
+  const safeState = escapeHtml(p.state);
+  const safeArt = escapeHtml(p.art);
+  const safeDesc = escapeHtml(p.desc);
+  const safeEra = escapeHtml(p.era);
+  const safeIcon = escapeHtml(p.icon);
+  const safeCredit = p.imageCredit ? `Photo &amp; text: ${escapeHtml(p.imageCredit)}` : "Text: original";
+  const safeImage = sanitizeImageUrl(p.image);
+  const photoInner = safeImage
+    ? `<img src="${escapeHtml(safeImage)}" alt="${safeName} location photograph" decoding="async">`
+    : `<span style="font-size:42px" aria-hidden="true">${safeIcon}</span>`;
+  const photoClass = safeImage ? "popup-photo" : "popup-photo photo-fallback";
   return `
-    <div class="popup">
+    <div class="popup" data-place-name="${safeName}">
       <div class="${photoClass}">${photoInner}</div>
-      <span class="tag">${p.category}</span>${p.featured?'<span class="tag featured-tag">★ Heritage Site</span>':''}
-      <h2>${p.name}</h2>
-      <div style="font-size:11px;color:#8b7569">${p.state} • ${p.art}</div>
-      <p>${p.desc}</p>
-      <div class="fact"><b>Approximate era:</b> ${p.era}</div>
-      <div style="font-size:9px;color:#9a8779;margin-top:7px">${p.imageCredit ? "Photo &amp; text: " + p.imageCredit : "Text: original"} </div>
+      <span class="tag">${safeCategory}</span>${p.featured ? '<span class="tag featured-tag">★ Heritage Site</span>' : ""}
+      <h2>${safeName}</h2>
+      <div class="popup-subtitle">${safeState} • ${safeArt}</div>
+      <p>${safeDesc}</p>
+      <div class="fact"><b>Approximate era:</b> ${safeEra}</div>
+      <div class="popup-credit">${safeCredit}</div>
     </div>`;
 }
 
-const markers=[];
-places.forEach(p=>{
-  const marker=L.marker([p.lat,p.lng],{icon:categoryIcon(p),title:p.name,alt:p.name,keyboard:true,riseOnHover:true}).bindPopup(popup(p),{
-    autoPan:true,
-    keepInView:true,
-    maxWidth:320,
-    maxHeight:Math.max(220,Math.floor(window.innerHeight*0.55)),
-    autoPanPaddingTopLeft:[24,88],
-    autoPanPaddingBottomRight:[24,24]
+const markers = [];
+places.forEach(p => {
+  const marker = L.marker([p.lat, p.lng], {
+    icon: categoryIcon(p),
+    title: p.name,
+    alt: p.name,
+    keyboard: true,
+    riseOnHover: true
+  }).bindPopup(popup(p), getPopupOptions());
+  marker._place = p;
+  marker.on("add", () => {
+    const el = marker.getElement();
+    if (el) {
+      el.setAttribute("aria-label", `${p.name} — ${p.art}, ${p.state}`);
+    }
   });
-  marker._place=p;
+  marker.on("click", () => {
+    const el = marker.getElement();
+    if (el) lastPopupTrigger = el;
+  });
   markers.push(marker);
 });
 
-// Resolve a real photo for each location straight from Wikipedia at load time,
-// instead of relying on a hand-typed Wikimedia filename that may not exist.
-// If a lookup fails for any reason, the popup falls back to the icon tile —
-// nothing ever shows a broken image.
-async function resolvePhotos(){
-  await Promise.all(places.map(async p=>{
-    try{
-      if(p.name==="Srinagar"||p.name==="Ellora Caves"){
-        const isSrinagar=p.name==="Srinagar";
-        const query=isSrinagar?"filetype:bitmap Kashmir papier mache handicraft":"filetype:bitmap Ellora caves Kailasa temple";
-        const endpoint="https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch="+encodeURIComponent(query)+"&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url&iiurlwidth=900&format=json&origin=*";
-        const response=await fetch(endpoint);
-        if(response.ok){
-          const data=await response.json();
-          const pages=Object.values(data.query?.pages||{});
-          const match=pages.find(item=>(isSrinagar?/papier.?mache|paper.?mache|walnut.*carv|kashmir.*craft/i:/ellora|kailasa/i).test(item.title||""));
-          const imageInfo=match?.imageinfo?.[0];
-          if(imageInfo?.thumburl||imageInfo?.url){
-            p.image=imageInfo.thumburl||imageInfo.url;
-            p.imageCredit=isSrinagar?"Wikimedia Commons — Kashmiri craft":"Wikimedia Commons — Ellora Caves";
+map.on("popupopen", event => {
+  const popupEl = event.popup.getElement();
+  if (!popupEl) return;
+
+  // Adjust options for current viewport size
+  Object.assign(event.popup.options, getPopupOptions());
+  if (typeof event.popup._adjustPan === "function") {
+    requestAnimationFrame(() => event.popup._adjustPan());
+  }
+
+  // Attach image error fallback safely without inline JS attributes
+  const img = popupEl.querySelector(".popup-photo img");
+  if (img) {
+    const onLoad = () => {
+      if (typeof event.popup._adjustPan === "function") {
+        event.popup._adjustPan();
+      }
+    };
+    if (img.complete && img.naturalWidth > 0) {
+      onLoad();
+    } else {
+      img.addEventListener("load", onLoad, { once: true });
+      img.addEventListener("error", () => {
+        const container = img.parentElement;
+        const placeName = popupEl.querySelector(".popup")?.getAttribute("data-place-name");
+        const place = places.find(item => item.name === placeName);
+        if (container && place) {
+          container.classList.add("photo-fallback");
+          container.innerHTML = `<span style="font-size:42px" aria-hidden="true">${escapeHtml(place.icon)}</span>`;
+        }
+      }, { once: true });
+    }
+  }
+
+  const closeBtn = popupEl.querySelector(".leaflet-popup-close-button");
+  if (closeBtn) {
+    closeBtn.setAttribute("aria-label", "Close popup");
+    if (lastPopupTrigger && document.activeElement !== document.body) {
+      requestAnimationFrame(() => closeBtn.focus({ preventScroll: true }));
+    }
+  }
+});
+
+map.on("popupclose", () => {
+  const trigger = lastPopupTrigger;
+  lastPopupTrigger = null;
+  if (trigger && trigger.isConnected && typeof trigger.focus === "function") {
+    requestAnimationFrame(() => trigger.focus({ preventScroll: true }));
+  }
+});
+
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && map._popup && map.hasLayer(map._popup)) {
+    map.closePopup();
+  }
+});
+
+// Resolve a real photo for each location straight from Wikipedia/Wikimedia Commons
+// at load time, falling back to the designed icon banner if unavailable.
+async function resolvePhotos() {
+  await Promise.all(places.map(async p => {
+    try {
+      if (p.name === "Ellora Caves") {
+        const query = "filetype:bitmap Ellora caves Kailasa temple";
+        const endpoint = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=" + encodeURIComponent(query) + "&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url&iiurlwidth=900&format=json&origin=*";
+        const response = await fetch(endpoint);
+        if (response.ok) {
+          const data = await response.json();
+          const pages = Object.values(data.query?.pages || {});
+          const match = pages.find(item => /ellora|kailasa/i.test(item.title || ""));
+          const imageInfo = match?.imageinfo?.[0];
+          if (imageInfo?.thumburl || imageInfo?.url) {
+            p.image = imageInfo.thumburl || imageInfo.url;
+            p.imageCredit = "Wikimedia Commons — Ellora Caves";
           }
         }
-      }else{
-        const response=await fetch("https://en.wikipedia.org/api/rest_v1/page/summary/"+encodeURIComponent(p.wiki));
-        if(response.ok){
-          const data=await response.json();
-          const source=(data.originalimage&&data.originalimage.source)||(data.thumbnail&&data.thumbnail.source);
-          if(source){p.image=source;p.imageCredit="Wikipedia — "+(data.title||p.name);}
+      } else {
+        const response = await fetch("https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(p.wiki));
+        if (response.ok) {
+          const data = await response.json();
+          const source = (data.originalimage && data.originalimage.source) || (data.thumbnail && data.thumbnail.source);
+          if (source) {
+            p.image = source;
+            p.imageCredit = "Wikipedia — " + (data.title || p.name);
+          }
+        }
+        if (!p.image && p.name === "Srinagar") {
+          const query = "filetype:bitmap Kashmir papier mache";
+          const endpoint = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=" + encodeURIComponent(query) + "&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url&iiurlwidth=900&format=json&origin=*";
+          const fallbackRes = await fetch(endpoint);
+          if (fallbackRes.ok) {
+            const fallbackData = await fallbackRes.json();
+            const pages = Object.values(fallbackData.query?.pages || {});
+            const match = pages.find(item => /papier|mache|kashmir/i.test(item.title || ""));
+            const imageInfo = match?.imageinfo?.[0];
+            if (imageInfo?.thumburl || imageInfo?.url) {
+              p.image = imageInfo.thumburl || imageInfo.url;
+              p.imageCredit = "Wikimedia Commons — Kashmiri papier-mâché";
+            }
+          }
         }
       }
-    }catch(error){
+    } catch (error) {
       // Keep the designed fallback; a failed photo lookup must not break the map.
     }
   }));
-  markers.forEach(marker=>marker.setPopupContent(popup(marker._place)));
+  markers.forEach(marker => marker.setPopupContent(popup(marker._place)));
 }
 
-function refreshMarkers(){
+function getSearchQuery() {
+  const input = document.getElementById("search");
+  return input ? input.value.trim().toLowerCase() : "";
+}
+
+function getFilteredPlaces() {
+  const q = getSearchQuery();
+  return places.filter(p => {
+    const categoryMatches = activeFilter === "All" || p.category === activeFilter;
+    const searchMatches = !q || (p.name + " " + p.state + " " + p.art).toLowerCase().includes(q);
+    return categoryMatches && searchMatches;
+  });
+}
+
+function refreshMarkers() {
   markerLayer.clearLayers();
-  const q=document.getElementById("search").value.toLowerCase();
-  let visible=[];
-  markers.forEach(m=>{
-    const p=m._place;
-    const matchesFilter=activeFilter==="All" || p.category===activeFilter;
-    const matchesSearch=(p.name+" "+p.state+" "+p.art).toLowerCase().includes(q);
-    if(matchesFilter && matchesSearch){ markerLayer.addLayer(m); visible.push(p); }
+  const visible = getFilteredPlaces();
+  const visibleSet = new Set(visible);
+  markers.forEach(m => {
+    if (visibleSet.has(m._place)) {
+      markerLayer.addLayer(m);
+    }
   });
-  document.getElementById("count").textContent=visible.length;
-  document.getElementById("stateCount").textContent=new Set(visible.map(p=>p.state)).size;
+  document.getElementById("count").textContent = String(visible.length);
+  document.getElementById("stateCount").textContent = String(new Set(visible.map(p => p.state)).size);
+  labelClusterMarkers();
+  return visible;
 }
 
-function renderList(){
-  refreshMarkers();
-  const q=document.getElementById("search").value.toLowerCase().trim();
-  const list=document.getElementById("locationList");
-  list.innerHTML="";
-  const visible=places.filter(p=>{
-    const categoryMatches=activeFilter==="All"||p.category===activeFilter;
-    const searchMatches=(p.name+" "+p.state+" "+p.art).toLowerCase().includes(q);
-    return categoryMatches&&searchMatches;
-  });
-  visible.forEach(p=>{
-    const el=document.createElement("button");
-    el.type="button";
-    el.className="place";
-    el.innerHTML='<span class="name"></span><span class="art"></span><span class="state"></span>';
-    el.querySelector(".name").textContent=p.icon+"  "+p.name+(p.featured?" ★":"");
-    el.querySelector(".art").textContent=p.art;
-    el.querySelector(".state").textContent=p.state;
-    el.addEventListener("click",()=>focusPlace(p));
+function resetSearchAndFilters() {
+  const search = document.getElementById("search");
+  if (search) search.value = "";
+  const allBtn = document.querySelector('.filter[data-filter="All"]');
+  if (allBtn) {
+    setFilter("All", allBtn);
+  } else {
+    activeFilter = "All";
+    renderList();
+  }
+  if (search) search.focus();
+}
+
+function renderList() {
+  const visible = refreshMarkers();
+  const list = document.getElementById("locationList");
+  list.innerHTML = "";
+  visible.forEach(p => {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = "place";
+    el.innerHTML = '<span class="name"></span><span class="art"></span><span class="state"></span>';
+    el.querySelector(".name").textContent = p.icon + "  " + p.name + (p.featured ? " ★" : "");
+    el.querySelector(".art").textContent = p.art;
+    el.querySelector(".state").textContent = p.state;
+    el.addEventListener("click", () => focusPlace(p, el));
     list.appendChild(el);
   });
-  const status=document.getElementById("resultsStatus");
-  status.textContent=visible.length===0
-    ?"No locations match your search. Try another place, state or art tradition."
-    :visible.length+" "+(visible.length===1?"location":"locations")+" shown";
-  if(visible.length===0){
-    const empty=document.createElement("p");
-    empty.className="empty-state";
-    empty.textContent="No matching locations. Clear the search or choose All.";
+  const status = document.getElementById("resultsStatus");
+  status.textContent = visible.length === 0
+    ? "No locations match your search. Try another place, state or art tradition."
+    : visible.length + " " + (visible.length === 1 ? "location" : "locations") + " shown";
+  if (visible.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    const msg = document.createElement("p");
+    msg.textContent = "No matching locations found. Clear the search or reset to All categories.";
+    const resetBtn = document.createElement("button");
+    resetBtn.type = "button";
+    resetBtn.className = "empty-reset";
+    resetBtn.textContent = "Reset search & filters";
+    resetBtn.addEventListener("click", resetSearchAndFilters);
+    empty.appendChild(msg);
+    empty.appendChild(resetBtn);
     list.appendChild(empty);
   }
 }
 
-function focusPlace(p){
-  map.flyTo([p.lat,p.lng],7,{duration:1});
-  const marker=markers.find(x=>x._place===p);
-  if(marker) setTimeout(()=>marker.openPopup(),500);
-}
+function focusPlace(p, triggerEl = null) {
+  const marker = markers.find(x => x._place === p);
+  if (!marker) return;
 
-function resetMapView(){
+  if (triggerEl) {
+    lastPopupTrigger = triggerEl;
+  } else if (document.activeElement && document.activeElement !== document.body) {
+    lastPopupTrigger = document.activeElement;
+  }
+
+  if (focusMoveHandler) {
+    map.off("moveend", focusMoveHandler);
+    focusMoveHandler = null;
+  }
+  const token = ++focusToken;
+
+  if (window.innerWidth <= 850) {
+    const mapEl = document.getElementById("map");
+    if (mapEl && typeof mapEl.scrollIntoView === "function") {
+      mapEl.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "nearest" });
+    }
+  }
+
+  const openTargetPopup = () => {
+    if (token !== focusToken) return;
+    if (!markerLayer.hasLayer(marker)) return;
+    if (typeof markerLayer.zoomToShowLayer === "function") {
+      markerLayer.zoomToShowLayer(marker, () => {
+        if (token === focusToken) {
+          marker.openPopup();
+        }
+      });
+    } else {
+      marker.openPopup();
+    }
+  };
+
+  // Zoom >= 8 ensures clustered pairs (Ajanta/Ellora, Puri/Bhubaneswar) uncluster cleanly.
+  const targetZoom = Math.min(16, Math.max(8, map.getZoom()));
   map.closePopup();
-  map.flyTo(DEFAULT_MAP_VIEW.center,DEFAULT_MAP_VIEW.zoom,{duration:0.8});
+
+  if (prefersReducedMotion()) {
+    map.setView([p.lat, p.lng], targetZoom, { animate: false });
+    openTargetPopup();
+  } else {
+    focusMoveHandler = () => {
+      focusMoveHandler = null;
+      openTargetPopup();
+    };
+    map.once("moveend", focusMoveHandler);
+    map.flyTo([p.lat, p.lng], targetZoom, { duration: 0.75 });
+  }
 }
 
-function setFilter(filter,btn){
-  activeFilter=filter;
-  document.querySelectorAll(".filter").forEach(x=>{
+function resetMapView() {
+  focusToken++;
+  if (focusMoveHandler) {
+    map.off("moveend", focusMoveHandler);
+    focusMoveHandler = null;
+  }
+  map.closePopup();
+  if (prefersReducedMotion()) {
+    map.setView(DEFAULT_MAP_VIEW.center, DEFAULT_MAP_VIEW.zoom, { animate: false });
+  } else {
+    map.flyTo(DEFAULT_MAP_VIEW.center, DEFAULT_MAP_VIEW.zoom, { duration: 0.7 });
+  }
+}
+
+function setFilter(filter, btn) {
+  activeFilter = filter;
+  document.querySelectorAll(".filter").forEach(x => {
     x.classList.remove("active");
-    x.setAttribute("aria-pressed","false");
+    x.setAttribute("aria-pressed", "false");
   });
-  btn.classList.add("active");
-  btn.setAttribute("aria-pressed","true");
+  if (btn) {
+    btn.classList.add("active");
+    btn.setAttribute("aria-pressed", "true");
+  }
   renderList();
 }
 
-function renderFeaturedChips(){
-  const box=document.getElementById("featuredChips");
-  box.innerHTML="";
-  places.filter(p=>p.featured).forEach(p=>{
-    const chip=document.createElement("button");
-    chip.type="button";
-    chip.className="fchip";
-    chip.textContent=p.name;
-    chip.addEventListener("click",()=>focusPlace(p));
+function renderFeaturedChips() {
+  const box = document.getElementById("featuredChips");
+  box.innerHTML = "";
+  places.filter(p => p.featured).forEach(p => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "fchip";
+    chip.textContent = p.name;
+    chip.addEventListener("click", () => focusPlace(p, chip));
     box.appendChild(chip);
   });
 }
 
-function updateStateCount(){
-  const unique=new Set(places.map(p=>p.state));
-  document.getElementById("stateCount").textContent=unique.size;
+function updateStateCount() {
+  const unique = new Set(places.map(p => p.state));
+  document.getElementById("stateCount").textContent = String(unique.size);
 }
 
-const legend=L.control({position:"bottomright"});
-legend.onAdd=function(){
-  const d=L.DomUtil.create("div","legend");
-  d.innerHTML=`<strong>RangYatra Legend</strong><br>
-  ${Object.entries(categoryColors).map(([cat,c])=>
-    `<span style="background:${c}"></span>${cat}`
+const legend = L.control({ position: "bottomright" });
+legend.onAdd = function () {
+  const d = L.DomUtil.create("div", "legend");
+  d.setAttribute("aria-label", "Map category legend");
+  d.innerHTML = `<strong>RangYatra Legend</strong><br>
+  ${Object.entries(categoryColors).map(([cat, c]) =>
+    `<span style="background:${c}" aria-hidden="true"></span>${escapeHtml(cat)}`
   ).join("<br>")}`;
   return d;
 };
 legend.addTo(map);
 
+// Header expand/collapse + scroll-sync
+let ignoreScrollUntil = 0;
+let collapsedByScroll = false;
+
+function setHeaderCollapsed(collapsed) {
+  const header = document.getElementById("siteHeader");
+  const btn = document.getElementById("headerToggle");
+  header.classList.toggle("collapsed", collapsed);
+  btn.textContent = collapsed ? "▼" : "▲";
+  btn.title = collapsed ? "Expand header" : "Minimize header";
+  btn.setAttribute("aria-label", btn.title);
+  btn.setAttribute("aria-expanded", String(!collapsed));
+  setTimeout(() => map.invalidateSize({ pan: false }), 380);
+}
+
+function toggleHeader() {
+  const header = document.getElementById("siteHeader");
+  ignoreScrollUntil = Date.now() + 450;
+  collapsedByScroll = false;
+  setHeaderCollapsed(!header.classList.contains("collapsed"));
+}
+
+(function setupHeaderAutoCollapse() {
+  const header = document.getElementById("siteHeader");
+  let ticking = false;
+  let lastScrollY = window.scrollY;
+
+  const syncHeaderHeight = () => {
+    document.documentElement.style.setProperty("--header-height", header.getBoundingClientRect().height + "px");
+    map.invalidateSize({ pan: false });
+  };
+  if ("ResizeObserver" in window) {
+    const headerObserver = new ResizeObserver(syncHeaderHeight);
+    headerObserver.observe(header);
+  } else {
+    window.addEventListener("resize", syncHeaderHeight, { passive: true });
+  }
+  syncHeaderHeight();
+
+  function handleScroll() {
+    ticking = false;
+    const currentY = window.scrollY;
+    if (Date.now() < ignoreScrollUntil) {
+      lastScrollY = currentY;
+      return;
+    }
+    if (currentY > 70 && currentY > lastScrollY + 4 && !header.classList.contains("collapsed")) {
+      collapsedByScroll = true;
+      setHeaderCollapsed(true);
+    } else if (currentY <= 10 && collapsedByScroll && header.classList.contains("collapsed")) {
+      collapsedByScroll = false;
+      setHeaderCollapsed(false);
+    }
+    lastScrollY = currentY;
+  }
+
+  window.addEventListener("scroll", () => {
+    if (!ticking) {
+      ticking = true;
+      window.requestAnimationFrame(handleScroll);
+    }
+  }, { passive: true });
+  requestAnimationFrame(() => map.invalidateSize({ pan: false }));
+})();
+
+// Wire UI event listeners cleanly (no inline HTML handlers required)
+document.getElementById("headerToggle")?.addEventListener("click", toggleHeader);
+document.getElementById("search")?.addEventListener("input", renderList);
+document.getElementById("resetMapBtn")?.addEventListener("click", resetMapView);
+document.querySelectorAll(".filter[data-filter]").forEach(btn => {
+  btn.addEventListener("click", () => setFilter(btn.getAttribute("data-filter"), btn));
+});
+
 renderFeaturedChips();
 updateStateCount();
 renderList();
 resolvePhotos();
-
-function toggleHeader(){
-  const header=document.getElementById("siteHeader");
-  const btn=document.getElementById("headerToggle");
-  const collapsed=header.classList.toggle("collapsed");
-  btn.textContent=collapsed?"▼":"▲";
-  btn.title=collapsed?"Expand header":"Minimize header";
-  btn.setAttribute("aria-label",btn.title);
-  btn.setAttribute("aria-expanded",String(!collapsed));
-  setTimeout(()=>map.invalidateSize(),380);
-}
-
-
-// Keep the title bar compact by default and whenever the visitor scrolls down.
-(function setupHeaderAutoCollapse(){
-  const header=document.getElementById("siteHeader");
-  const button=document.getElementById("headerToggle");
-  let ticking=false;
-  const syncHeaderHeight=()=>{
-    document.documentElement.style.setProperty("--header-height",header.getBoundingClientRect().height+"px");
-    map.invalidateSize({pan:false});
-  };
-  if("ResizeObserver" in window){
-    const headerObserver=new ResizeObserver(syncHeaderHeight);
-    headerObserver.observe(header);
-  }else{
-    window.addEventListener("resize",syncHeaderHeight,{passive:true});
-  }
-  syncHeaderHeight();
-  function collapseHeader(){
-    if(window.scrollY>70 && !header.classList.contains("collapsed")){
-      header.classList.add("collapsed");
-      button.textContent="▼";
-      button.title="Expand header";
-      button.setAttribute("aria-label","Expand header");
-      button.setAttribute("aria-expanded","false");
-      setTimeout(()=>map.invalidateSize(),380);
-    }
-    ticking=false;
-  }
-  window.addEventListener("scroll",()=>{
-    if(!ticking){window.requestAnimationFrame(collapseHeader);ticking=true;}
-  },{passive:true});
-  // Recalculate Leaflet's viewport after the initial compact layout is applied.
-  requestAnimationFrame(()=>map.invalidateSize());
-})();

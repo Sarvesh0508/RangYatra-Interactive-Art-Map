@@ -14,6 +14,8 @@
 <link rel="canonical" href="https://rang-yatra-interactive-art-map.vercel.app/">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://unpkg.com" crossorigin>
+<link rel="preconnect" href="https://server.arcgisonline.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
@@ -23,7 +25,7 @@
 </head>
 <body>
 <header id="siteHeader" class="collapsed">
-  <button class="header-toggle" id="headerToggle" onclick="toggleHeader()" title="Expand header" aria-label="Expand header" aria-expanded="false">▼</button>
+  <button class="header-toggle" id="headerToggle" type="button" title="Expand header" aria-label="Expand header" aria-expanded="false" aria-controls="headerBody">▼</button>
   <div class="brand">Indian Art History • Interactive Atlas</div>
   <h1>RangYatra</h1>
   <div class="header-body" id="headerBody">
@@ -32,20 +34,20 @@
   </div>
 </header>
 <div class="dashboard">
-  <aside class="sidebar">
+  <aside class="sidebar" aria-label="Explore art locations">
     <h2 class="section-title">Explore the Map</h2>
     <div class="small">Select a tradition, search a place, or click any marker. Each popup shows a real photograph of the location, its art tradition and historical context.</div>
     <label class="sr-only" for="search">Search art, place or state</label>
-    <input id="search" class="search" type="search" placeholder="Search art, place or state…" oninput="renderList()" autocomplete="off">
-    <div class="filters" id="filters">
-      <button class="filter active" aria-pressed="true" onclick="setFilter('All',this)">All</button>
-      <button class="filter" aria-pressed="false" onclick="setFilter('Painting',this)">Painting</button>
-      <button class="filter" onclick="setFilter('Sculpture',this)">Sculpture</button>
-      <button class="filter" onclick="setFilter('Architecture',this)">Architecture</button>
-      <button class="filter" onclick="setFilter('Folk',this)">Folk</button>
-      <button class="filter" onclick="setFilter('Craft',this)">Craft</button>
+    <input id="search" class="search" type="search" placeholder="Search art, place or state…" autocomplete="off">
+    <div class="filters" id="filters" role="group" aria-label="Filter by art category">
+      <button class="filter active" type="button" data-filter="All" aria-pressed="true">All</button>
+      <button class="filter" type="button" data-filter="Painting" aria-pressed="false">Painting</button>
+      <button class="filter" type="button" data-filter="Sculpture" aria-pressed="false">Sculpture</button>
+      <button class="filter" type="button" data-filter="Architecture" aria-pressed="false">Architecture</button>
+      <button class="filter" type="button" data-filter="Folk" aria-pressed="false">Folk</button>
+      <button class="filter" type="button" data-filter="Craft" aria-pressed="false">Craft</button>
     </div>
-    <button class="reset-map" type="button" onclick="resetMapView()">↺ Reset map view</button>
+    <button class="reset-map" id="resetMapBtn" type="button">↺ Reset map view</button>
     <div class="stats">
       <div class="stat"><b id="count">16</b><span>ART LOCATIONS</span></div>
       <div class="stat"><b id="stateCount">11</b><span>STATES / REGIONS</span></div>
@@ -58,10 +60,10 @@
     <div class="location-list" id="locationList" aria-label="Art locations"></div>
     <div class="credit"><b>How to use:</b> Zoom with + / −, drag the map, then click a marker to reveal the art tradition and historical context. Gold-starred cards mark major heritage sites.</div>
   </aside>
-  <main id="map" role="application" aria-label="Interactive map of Indian art and heritage locations"></main>
+  <main id="map" aria-label="Interactive map of Indian art and heritage locations" tabindex="-1"></main>
 </div>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" defer></script>
 <script src="app.js" defer></script>
 </body>
 </html>
