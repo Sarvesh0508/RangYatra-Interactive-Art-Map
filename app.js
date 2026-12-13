@@ -191,18 +191,19 @@ places.forEach(p=>{
 async function resolvePhotos(){
   await Promise.all(places.map(async p=>{
     try{
-      if(p.name==="Srinagar"){
-        const query="filetype:bitmap Kashmir papier mache handicraft";
+      if(p.name==="Srinagar"||p.name==="Ellora Caves"){
+        const isSrinagar=p.name==="Srinagar";
+        const query=isSrinagar?"filetype:bitmap Kashmir papier mache handicraft":"filetype:bitmap Ellora caves Kailasa temple";
         const endpoint="https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch="+encodeURIComponent(query)+"&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url&iiurlwidth=900&format=json&origin=*";
         const response=await fetch(endpoint);
         if(response.ok){
           const data=await response.json();
           const pages=Object.values(data.query?.pages||{});
-          const match=pages.find(item=>/papier.?mache|paper.?mache|walnut.*carv|kashmir.*craft/i.test(item.title||""));
+          const match=pages.find(item=>(isSrinagar?/papier.?mache|paper.?mache|walnut.*carv|kashmir.*craft/i:/ellora|kailasa/i).test(item.title||""));
           const imageInfo=match?.imageinfo?.[0];
           if(imageInfo?.thumburl||imageInfo?.url){
             p.image=imageInfo.thumburl||imageInfo.url;
-            p.imageCredit="Wikimedia Commons — Kashmiri craft";
+            p.imageCredit=isSrinagar?"Wikimedia Commons — Kashmiri craft":"Wikimedia Commons — Ellora Caves";
           }
         }
       }else{
