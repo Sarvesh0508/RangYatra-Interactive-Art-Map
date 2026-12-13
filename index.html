@@ -36,8 +36,8 @@
     <label class="sr-only" for="search">Search art, place or state</label>
     <input id="search" class="search" type="search" placeholder="Search art, place or state…" oninput="renderList()" autocomplete="off">
     <div class="filters" id="filters">
-      <button class="filter active" onclick="setFilter('All',this)">All</button>
-      <button class="filter" onclick="setFilter('Painting',this)">Painting</button>
+      <button class="filter active" aria-pressed="true" onclick="setFilter('All',this)">All</button>
+      <button class="filter" aria-pressed="false" onclick="setFilter('Painting',this)">Painting</button>
       <button class="filter" onclick="setFilter('Sculpture',this)">Sculpture</button>
       <button class="filter" onclick="setFilter('Architecture',this)">Architecture</button>
       <button class="filter" onclick="setFilter('Folk',this)">Folk</button>
