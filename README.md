@@ -76,7 +76,7 @@ Node.js 22 or newer is recommended for the zero-dependency quality checks. No ru
 npm test
 ```
 
-The GitHub Actions workflow runs the test suite for pushes to the main and portfolio upgrade branches and for pull requests targeting main. These automated checks complement, rather than replace, browser-based manual testing.
+GitHub Actions runs the same test command on pushes to the default branch and the upgrade branch, and on pull requests targeting the default branch. The automated suite is a regression check; it does not replace browser testing.
 
 ## Vercel deployment
 
@@ -106,15 +106,22 @@ Connect the GitHub repository to Vercel and deploy from `main`. Use preview depl
 - Location data is embedded in the HTML rather than loaded from a content-management system.
 - Image availability and metadata depend on Wikipedia's public REST endpoint.
 - Map rendering depends on an external tile provider and an internet connection.
-- There is currently no automated test runner; the checklist above is a manual smoke test.
+- The automated suite covers selected regression checks. The checklist above covers additional browser behaviour that still requires manual verification.
 
 ## Planned improvements
 
 - Move location records into a validated JSON data file.
-- Add automated checks for filtering and location-data integrity.
 - Improve keyboard navigation and accessibility labels.
 - Add verified image credits and richer source references for historical descriptions.
 - Add genuine project screenshots and a short walkthrough.
+
+## Contributing
+
+This is a personal portfolio project. Keep proposed changes focused, explain the user-facing reason, and avoid adding dependencies without a clear need. Before opening a pull request, run `npm test`, check the browser console, and test the affected feature at desktop and mobile widths. Update the manual checklist when behaviour changes.
+
+## Reporting a problem
+
+Include your browser and device, clear reproduction steps, expected behaviour and actual behaviour. Do not include credentials, private data or personal information in an issue.
 
 ## License
 
