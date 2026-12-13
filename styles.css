@@ -36,7 +36,7 @@ header.collapsed h1{font-size:30px;margin:0}
   transition:transform .35s ease;
 }
 .header-toggle:hover{background:rgba(255,250,240,.28)}
-header.collapsed .header-toggle{transform:rotate(180deg)}
+header.collapsed .header-toggle{transform:none}
 .dashboard{
   display:grid;grid-template-columns:330px 1fr;min-height:calc(100vh - 180px);
   transition:min-height .35s ease;
