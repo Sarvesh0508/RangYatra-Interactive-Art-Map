@@ -12,40 +12,27 @@
 <meta property="og:url" content="https://rang-yatra-interactive-art-map.vercel.app/">
 <meta name="twitter:card" content="summary">
 <link rel="canonical" href="https://rang-yatra-interactive-art-map.vercel.app/">
-
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-
 <link rel="stylesheet" href="styles.css">
 </head>
-
 <body>
-<header id="siteHeader">
-  <button class="header-toggle" id="headerToggle" onclick="toggleHeader()" title="Minimize header" aria-label="Minimize header">▲</button>
+<header id="siteHeader" class="collapsed">
+  <button class="header-toggle" id="headerToggle" onclick="toggleHeader()" title="Expand header" aria-label="Expand header" aria-expanded="false">▼</button>
   <div class="brand">Indian Art History • Interactive Atlas</div>
   <h1>RangYatra</h1>
   <div class="header-body" id="headerBody">
-    <div class="subtitle">
-      A visual journey through India's artistic landscape — trace traditions from rock-cut caves
-      and temple sculpture to folk painting, miniature art and living craft practices.
-    </div>
-    <div class="subtitle extra">
-      Explore 16 hand-picked locations across 11 states — from Vijayanagara temple ruins in Hampi
-      and the Buddhist stupas of Sanchi to Madhubani, Warli and Mysore painting traditions still
-      practised today. Click the arrow above to collapse this banner for more map space.
-    </div>
+    <div class="subtitle">A visual journey through India's artistic landscape — trace traditions from rock-cut caves and temple sculpture to folk painting, miniature art and living craft practices.</div>
+    <div class="subtitle extra">Explore 16 hand-picked locations across 11 states — from Vijayanagara temple ruins in Hampi and the Buddhist stupas of Sanchi to Madhubani, Warli and Mysore painting traditions still practised today.</div>
   </div>
 </header>
-
 <div class="dashboard">
   <aside class="sidebar">
     <h2 class="section-title">Explore the Map</h2>
     <div class="small">Select a tradition, search a place, or click any marker. Each popup shows a real photograph of the location, its art tradition and historical context.</div>
-
     <input id="search" class="search" placeholder="Search art, place or state…" oninput="renderList()">
-
     <div class="filters" id="filters">
       <button class="filter active" onclick="setFilter('All',this)">All</button>
       <button class="filter" onclick="setFilter('Painting',this)">Painting</button>
@@ -54,28 +41,19 @@
       <button class="filter" onclick="setFilter('Folk',this)">Folk</button>
       <button class="filter" onclick="setFilter('Craft',this)">Craft</button>
     </div>
-
     <div class="stats">
       <div class="stat"><b id="count">16</b><span>ART LOCATIONS</span></div>
       <div class="stat"><b id="stateCount">11</b><span>STATES / REGIONS</span></div>
     </div>
-
     <div class="featured-box">
       <div class="ftitle">★ Featured Heritage Sites</div>
       <div class="featured-chips" id="featuredChips"></div>
     </div>
-
     <div class="location-list" id="locationList"></div>
-
-    <div class="credit">
-      <b>How to use:</b> Zoom with + / −, drag the map, then click a marker to reveal
-      the art tradition and historical context. Gold-starred cards mark major heritage sites.
-    </div>
+    <div class="credit"><b>How to use:</b> Zoom with + / −, drag the map, then click a marker to reveal the art tradition and historical context. Gold-starred cards mark major heritage sites.</div>
   </aside>
-
   <main id="map"></main>
 </div>
-
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="app.js" defer></script>
 </body>
