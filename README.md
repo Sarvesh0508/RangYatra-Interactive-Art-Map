@@ -47,12 +47,16 @@ Open [http://localhost:8000](http://localhost:8000). You can also open `index.ht
 
 ```text
 RangYatra-Interactive-Art-Map/
-├── index.html       # Complete static application
-├── README.md        # Project documentation
-└── .gitignore       # Local/editor/deployment files excluded from Git
+├── index.html
+├── styles.css
+├── app.js
+├── package.json
+├── tests/
+│   └── app.test.js
+└── .github/workflows/quality.yml
 ```
 
-The current version intentionally keeps the application lightweight and client-side. Location records, map behaviour and UI logic are maintained in `index.html`.
+The HTML, styles and application logic are maintained separately. Automated checks run with Node.js's built-in test runner and GitHub Actions.
 
 ## External services and privacy
 
@@ -63,6 +67,16 @@ The current version intentionally keeps the application lightweight and client-s
 - Search and filter actions run in the browser; search text is not submitted to an application server.
 
 An internet connection is needed for map tiles, external images and CDN assets. If Wikipedia image discovery fails, the popup uses its built-in fallback.
+
+## Development and tests
+
+Node.js 22 or newer is recommended for the zero-dependency quality checks. No runtime package installation is required.
+
+```bash
+npm test
+```
+
+The GitHub Actions workflow runs the test suite for pushes to the main and portfolio upgrade branches and for pull requests targeting main. These automated checks complement, rather than replace, browser-based manual testing.
 
 ## Vercel deployment
 
