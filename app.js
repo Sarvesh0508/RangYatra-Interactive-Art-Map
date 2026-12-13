@@ -114,7 +114,8 @@ const places = [
 ];
 
 let activeFilter="All";
-const map=L.map("map",{zoomControl:false}).setView([22.5,79.5],5);
+const DEFAULT_MAP_VIEW={center:[22.5,79.5],zoom:5};
+const map=L.map("map",{zoomControl:false,minZoom:3,maxZoom:18,worldCopyJump:true}).setView(DEFAULT_MAP_VIEW.center,DEFAULT_MAP_VIEW.zoom);
 L.control.zoom({position:"topright"}).addTo(map);
 
 // Reliable, key-free tile source (Esri World Street Map) — avoids both the
@@ -215,35 +216,61 @@ function refreshMarkers(){
     if(matchesFilter && matchesSearch){ markerLayer.addLayer(m); visible.push(p); }
   });
   document.getElementById("count").textContent=visible.length;
+  document.getElementById("stateCount").textContent=new Set(visible.map(p=>p.state)).size;
 }
 
 function renderList(){
   refreshMarkers();
-  const q=document.getElementById("search").value.toLowerCase();
+  const q=document.getElementById("search").value.toLowerCase().trim();
   const list=document.getElementById("locationList");
   list.innerHTML="";
-  places.filter(p=>{
-    const f=activeFilter==="All"||p.category===activeFilter;
-    const s=(p.name+" "+p.state+" "+p.art).toLowerCase().includes(q);
-    return f&&s;
-  }).forEach(p=>{
-    const el=document.createElement("div");
+  const visible=places.filter(p=>{
+    const categoryMatches=activeFilter==="All"||p.category===activeFilter;
+    const searchMatches=(p.name+" "+p.state+" "+p.art).toLowerCase().includes(q);
+    return categoryMatches&&searchMatches;
+  });
+  visible.forEach(p=>{
+    const el=document.createElement("button");
+    el.type="button";
     el.className="place";
-    el.innerHTML=`<div class="name">${p.icon} &nbsp;${p.name} ${p.featured?'<span class="star-badge">★</span>':''}</div>
-                  <div class="art">${p.art}</div><div class="state">${p.state}</div>`;
-    el.onclick=()=>{
-      map.flyTo([p.lat,p.lng],7,{duration:1});
-      const m=markers.find(x=>x._place===p);
-      setTimeout(()=>m.openPopup(),500);
-    };
+    el.innerHTML='<span class="name"></span><span class="art"></span><span class="state"></span>';
+    el.querySelector(".name").textContent=p.icon+"  "+p.name+(p.featured?" ★":"");
+    el.querySelector(".art").textContent=p.art;
+    el.querySelector(".state").textContent=p.state;
+    el.addEventListener("click",()=>focusPlace(p));
     list.appendChild(el);
   });
+  const status=document.getElementById("resultsStatus");
+  status.textContent=visible.length===0
+    ?"No locations match your search. Try another place, state or art tradition."
+    :visible.length+" "+(visible.length===1?"location":"locations")+" shown";
+  if(visible.length===0){
+    const empty=document.createElement("p");
+    empty.className="empty-state";
+    empty.textContent="No matching locations. Clear the search or choose All.";
+    list.appendChild(empty);
+  }
+}
+
+function focusPlace(p){
+  map.flyTo([p.lat,p.lng],7,{duration:1});
+  const marker=markers.find(x=>x._place===p);
+  if(marker) setTimeout(()=>marker.openPopup(),500);
+}
+
+function resetMapView(){
+  map.closePopup();
+  map.flyTo(DEFAULT_MAP_VIEW.center,DEFAULT_MAP_VIEW.zoom,{duration:0.8});
 }
 
 function setFilter(filter,btn){
   activeFilter=filter;
-  document.querySelectorAll(".filter").forEach(x=>x.classList.remove("active"));
+  document.querySelectorAll(".filter").forEach(x=>{
+    x.classList.remove("active");
+    x.setAttribute("aria-pressed","false");
+  });
   btn.classList.add("active");
+  btn.setAttribute("aria-pressed","true");
   renderList();
 }
 
@@ -251,14 +278,11 @@ function renderFeaturedChips(){
   const box=document.getElementById("featuredChips");
   box.innerHTML="";
   places.filter(p=>p.featured).forEach(p=>{
-    const chip=document.createElement("div");
+    const chip=document.createElement("button");
+    chip.type="button";
     chip.className="fchip";
     chip.textContent=p.name;
-    chip.onclick=()=>{
-      map.flyTo([p.lat,p.lng],7,{duration:1});
-      const m=markers.find(x=>x._place===p);
-      setTimeout(()=>m.openPopup(),500);
-    };
+    chip.addEventListener("click",()=>focusPlace(p));
     box.appendChild(chip);
   });
 }
