@@ -171,7 +171,14 @@ function popup(p){
 
 const markers=[];
 places.forEach(p=>{
-  const marker=L.marker([p.lat,p.lng],{icon:categoryIcon(p)}).bindPopup(popup(p));
+  const marker=L.marker([p.lat,p.lng],{icon:categoryIcon(p)}).bindPopup(popup(p),{
+    autoPan:true,
+    keepInView:true,
+    maxWidth:320,
+    maxHeight:Math.max(220,Math.floor(window.innerHeight*0.55)),
+    autoPanPaddingTopLeft:[24,88],
+    autoPanPaddingBottomRight:[24,24]
+  });
   marker._place=p;
   markers.push(marker);
 });
@@ -294,6 +301,17 @@ function toggleHeader(){
   const header=document.getElementById("siteHeader");
   const button=document.getElementById("headerToggle");
   let ticking=false;
+  const syncHeaderHeight=()=>{
+    document.documentElement.style.setProperty("--header-height",header.getBoundingClientRect().height+"px");
+    map.invalidateSize({pan:false});
+  };
+  if("ResizeObserver" in window){
+    const headerObserver=new ResizeObserver(syncHeaderHeight);
+    headerObserver.observe(header);
+  }else{
+    window.addEventListener("resize",syncHeaderHeight,{passive:true});
+  }
+  syncHeaderHeight();
   function collapseHeader(){
     if(window.scrollY>70 && !header.classList.contains("collapsed")){
       header.classList.add("collapsed");
