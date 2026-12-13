@@ -172,7 +172,7 @@ function popup(p){
 
 const markers=[];
 places.forEach(p=>{
-  const marker=L.marker([p.lat,p.lng],{icon:categoryIcon(p)}).bindPopup(popup(p),{
+  const marker=L.marker([p.lat,p.lng],{icon:categoryIcon(p),title:p.name,alt:p.name,keyboard:true,riseOnHover:true}).bindPopup(popup(p),{
     autoPan:true,
     keepInView:true,
     maxWidth:320,
@@ -191,18 +191,33 @@ places.forEach(p=>{
 async function resolvePhotos(){
   await Promise.all(places.map(async p=>{
     try{
-      const res=await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(p.wiki)}`);
-      if(!res.ok) return;
-      const data=await res.json();
-      const src=(data.originalimage && data.originalimage.source) || (data.thumbnail && data.thumbnail.source);
-      if(src){
-        p.image=src;
-        p.imageCredit=`Wikipedia — ${data.title||p.name}`;
+      if(p.name==="Srinagar"){
+        const query="filetype:bitmap Kashmir papier mache handicraft";
+        const endpoint="https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch="+encodeURIComponent(query)+"&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url&iiurlwidth=900&format=json&origin=*";
+        const response=await fetch(endpoint);
+        if(response.ok){
+          const data=await response.json();
+          const pages=Object.values(data.query?.pages||{});
+          const match=pages.find(item=>/papier.?mache|paper.?mache|walnut.*carv|kashmir.*craft/i.test(item.title||""));
+          const imageInfo=match?.imageinfo?.[0];
+          if(imageInfo?.thumburl||imageInfo?.url){
+            p.image=imageInfo.thumburl||imageInfo.url;
+            p.imageCredit="Wikimedia Commons — Kashmiri craft";
+          }
+        }
+      }else{
+        const response=await fetch("https://en.wikipedia.org/api/rest_v1/page/summary/"+encodeURIComponent(p.wiki));
+        if(response.ok){
+          const data=await response.json();
+          const source=(data.originalimage&&data.originalimage.source)||(data.thumbnail&&data.thumbnail.source);
+          if(source){p.image=source;p.imageCredit="Wikipedia — "+(data.title||p.name);}
+        }
       }
-    }catch(e){ /* leave p.image unset; popup() falls back to the icon tile */ }
+    }catch(error){
+      // Keep the designed fallback; a failed photo lookup must not break the map.
+    }
   }));
-  // Refresh already-built popup content now that images have resolved.
-  markers.forEach(m=>m.setPopupContent(popup(m._place)));
+  markers.forEach(marker=>marker.setPopupContent(popup(marker._place)));
 }
 
 function refreshMarkers(){
