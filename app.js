@@ -283,6 +283,8 @@ function toggleHeader(){
   const collapsed=header.classList.toggle("collapsed");
   btn.textContent=collapsed?"▼":"▲";
   btn.title=collapsed?"Expand header":"Minimize header";
+  btn.setAttribute("aria-label",btn.title);
+  btn.setAttribute("aria-expanded",String(!collapsed));
   setTimeout(()=>map.invalidateSize(),380);
 }
 
