@@ -154,6 +154,9 @@ const map = L.map("map", {
 }).setView(DEFAULT_MAP_VIEW.center, DEFAULT_MAP_VIEW.zoom);
 
 L.control.zoom({ position: "topright" }).addTo(map);
+if (map.attributionControl && typeof map.attributionControl.setPrefix === "function") {
+  map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener noreferrer">Leaflet</a>');
+}
 
 // Reliable, key-free tile source (Esri World Street Map) capped at native z=16
 // (maxZoom: 17 allows detectRetina: true to keep tiles mounted at map z=16).
@@ -194,6 +197,21 @@ function labelClusterMarkers() {
     if (countText) {
       el.setAttribute("aria-label", `${countText} art locations in this area, click to zoom or expand`);
     }
+    el.setAttribute("role", "button");
+    if (!el.hasAttribute("tabindex")) {
+      el.setAttribute("tabindex", "0");
+    }
+    if (el.dataset?.boundClusterKeyboard !== "true") {
+      if (el.dataset) {
+        el.dataset.boundClusterKeyboard = "true";
+      }
+      el.addEventListener("keydown", event => {
+        if (event.key === " " || event.key === "Spacebar") {
+          event.preventDefault();
+          el.click();
+        }
+      });
+    }
   });
 }
 
@@ -202,19 +220,21 @@ function labelClusterMarkers() {
 const categoryColors = {
   Painting: "#9b3d27",
   Sculpture: "#6d3a22",
-  Architecture: "#c6923b",
+  Architecture: "#875812",
   Folk: "#4f6658",
   Craft: "#5b3d6e"
 };
 
+function categorySlug(category) {
+  return String(category || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
 function categoryIcon(p) {
-  const c = categoryColors[p.category] || "#9b3d27";
+  const slug = categorySlug(p.category) || "painting";
   return L.divIcon({
     className: "",
-    html: `<div style="width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);
-            background:${c};border:2px solid #fffaf0;box-shadow:0 3px 8px rgba(30,18,10,.4);
-            display:flex;align-items:center;justify-content:center;" aria-hidden="true">
-            <span style="transform:rotate(45deg);color:#fff;font-size:13px;line-height:1;">${escapeHtml(p.icon)}</span>
+    html: `<div class="pin-marker pin-${escapeHtml(slug)}" aria-hidden="true">
+            <span class="pin-marker-glyph">${escapeHtml(p.icon)}</span>
           </div>`,
     iconSize: [30, 30],
     iconAnchor: [15, 30],
@@ -246,7 +266,7 @@ function popup(p) {
   const safeImage = sanitizeImageUrl(p.image);
   const photoInner = safeImage
     ? `<img src="${escapeHtml(safeImage)}" alt="${safeName} location photograph" loading="lazy" decoding="async">`
-    : `<span style="font-size:42px" aria-hidden="true">${safeIcon}</span>`;
+    : `<span class="photo-fallback-icon" aria-hidden="true">${safeIcon}</span>`;
   const photoClass = safeImage ? "popup-photo" : "popup-photo photo-fallback";
   return `
     <div class="popup" data-place-name="${safeName}">
@@ -274,6 +294,22 @@ places.forEach(p => {
     const el = marker.getElement();
     if (el) {
       el.setAttribute("aria-label", `${p.name} — ${p.art}, ${p.state}`);
+      if (el.dataset?.boundMarkerKeyboard !== "true") {
+        if (el.dataset) {
+          el.dataset.boundMarkerKeyboard = "true";
+        }
+        el.addEventListener("keydown", event => {
+          if (event.key === " " || event.key === "Spacebar") {
+            event.preventDefault();
+            lastPopupTrigger = el;
+            if (typeof marker.fire === "function") {
+              marker.fire("click");
+            } else {
+              marker.openPopup();
+            }
+          }
+        });
+      }
     }
   });
   marker.on("click", () => {
@@ -329,7 +365,7 @@ function applyPhotoFallback(popupEl, marker) {
   }
   if (container && place) {
     container.classList.add("photo-fallback");
-    container.innerHTML = `<span style="font-size:42px" aria-hidden="true">${escapeHtml(place.icon)}</span>`;
+    container.innerHTML = `<span class="photo-fallback-icon" aria-hidden="true">${escapeHtml(place.icon)}</span>`;
   }
   const creditEl = popupEl.querySelector(".popup-credit");
   if (creditEl) {
@@ -337,6 +373,18 @@ function applyPhotoFallback(popupEl, marker) {
   }
   if (marker && place && typeof marker.setPopupContent === "function") {
     marker.setPopupContent(popup(place));
+  }
+}
+
+function adjustPopupPan(popupObj) {
+  if (
+    popupObj &&
+    popupObj._map === map &&
+    map.hasLayer(popupObj) &&
+    (typeof popupObj.isOpen !== "function" || popupObj.isOpen()) &&
+    typeof popupObj._adjustPan === "function"
+  ) {
+    popupObj._adjustPan();
   }
 }
 
@@ -358,9 +406,7 @@ function bindPopupMediaHandlers(popupEl, popupObj, marker) {
 
   onLoad = () => {
     cleanup();
-    if (typeof popupObj?._adjustPan === "function") {
-      popupObj._adjustPan();
-    }
+    adjustPopupPan(popupObj);
   };
   onError = () => {
     cleanup();
@@ -488,9 +534,7 @@ async function ensureMarkerPhoto(marker) {
     if (openEl) {
       bindPopupMediaHandlers(openEl, activePopup, marker);
     }
-    if (typeof activePopup?._adjustPan === "function") {
-      requestAnimationFrame(() => activePopup._adjustPan());
-    }
+    requestAnimationFrame(() => adjustPopupPan(activePopup));
   }
 }
 
@@ -500,9 +544,7 @@ map.on("popupopen", event => {
 
   // Adjust options for current viewport size
   Object.assign(event.popup.options, getPopupOptions());
-  if (typeof event.popup._adjustPan === "function") {
-    requestAnimationFrame(() => event.popup._adjustPan());
-  }
+  requestAnimationFrame(() => adjustPopupPan(event.popup));
 
   const placeName = popupEl.querySelector(".popup")?.getAttribute("data-place-name");
   const marker = event.popup._source || markers.find(item => item._place.name === placeName);
@@ -518,7 +560,11 @@ map.on("popupopen", event => {
   if (closeBtn) {
     closeBtn.setAttribute("aria-label", "Close popup");
     if (lastPopupTrigger && document.activeElement !== document.body) {
-      requestAnimationFrame(() => closeBtn.focus({ preventScroll: true }));
+      requestAnimationFrame(() => {
+        if (closeBtn.isConnected && map.hasLayer(event.popup)) {
+          closeBtn.focus({ preventScroll: true });
+        }
+      });
     }
   }
 });
@@ -718,8 +764,8 @@ legend.onAdd = function () {
   const d = L.DomUtil.create("div", "legend");
   d.setAttribute("aria-label", "Map category legend");
   d.innerHTML = `<strong>RangYatra Legend</strong><br>
-  ${Object.entries(categoryColors).map(([cat, c]) =>
-    `<span style="background:${c}" aria-hidden="true"></span>${escapeHtml(cat)}`
+  ${Object.keys(categoryColors).map(cat =>
+    `<span class="legend-dot legend-dot-${escapeHtml(categorySlug(cat))}" aria-hidden="true"></span>${escapeHtml(cat)}`
   ).join("<br>")}`;
   return d;
 };

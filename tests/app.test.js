@@ -9,8 +9,9 @@ const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(rootDir, 'styles.css'), 'utf8');
 const app = fs.readFileSync(path.join(rootDir, 'app.js'), 'utf8');
 
-function createHarness() {
+function createHarness(options = {}) {
   const listeners = { document: {}, window: {} };
+  const rafQueue = [];
 
   function makeClassList(initial = []) {
     const set = new Set(initial);
@@ -151,8 +152,10 @@ function createHarness() {
     hasLayer(layer) { return Boolean(layer && popupOpen && layer === this._popup); },
     closePopup() {
       if (popupOpen) {
+        const closing = this._popup;
         popupOpen = false;
         this._popup = null;
+        if (closing) closing._map = null;
         (mapEvents.popupclose || []).forEach(fn => fn({}));
       }
     }
@@ -184,10 +187,17 @@ function createHarness() {
       const popupObj = {
         options: {},
         _source: null,
+        _map: null,
         _adjustPanCalls: 0,
         _el: null,
         getElement: () => popupObj._el,
-        _adjustPan() { popupObj._adjustPanCalls += 1; }
+        isOpen: () => Boolean(popupOpen && mapStub._popup === popupObj),
+        _adjustPan() {
+          if (!this._map) {
+            throw new TypeError("Cannot read properties of null (reading '_panAnim')");
+          }
+          popupObj._adjustPanCalls += 1;
+        }
       };
       const m = {
         coords,
@@ -198,8 +208,12 @@ function createHarness() {
         getPopup() { return popupObj; },
         isPopupOpen() { return popupOpen && mapStub._popup === popupObj; },
         openPopup() {
+          if (mapStub._popup && mapStub._popup !== popupObj) {
+            mapStub.closePopup();
+          }
           popupOpen = true;
           popupObj._source = m;
+          popupObj._map = mapStub;
           mapStub._popup = popupObj;
           return this;
         },
@@ -211,12 +225,20 @@ function createHarness() {
     }
   };
 
+  const scheduleRaf = fn => {
+    if (options.deferRaf) {
+      rafQueue.push(fn);
+      return rafQueue.length;
+    }
+    return fn();
+  };
+
   const win = {
     innerWidth: 1366,
     innerHeight: 768,
     scrollY: 0,
     matchMedia: () => ({ matches: false }),
-    requestAnimationFrame: fn => fn(),
+    requestAnimationFrame: scheduleRaf,
     addEventListener(type, fn) { (listeners.window[type] ||= []).push(fn); }
   };
 
@@ -240,7 +262,7 @@ function createHarness() {
     Array,
     Promise,
     setTimeout: fn => { fn(); return 1; },
-    requestAnimationFrame: fn => fn(),
+    requestAnimationFrame: scheduleRaf,
     console
   };
   vm.createContext(sandbox);
@@ -256,6 +278,12 @@ function createHarness() {
     mapStub,
     addedMarkers,
     fetchCalls,
+    flushRaf: () => {
+      while (rafQueue.length > 0) {
+        const fn = rafQueue.shift();
+        fn();
+      }
+    },
     setFetchImpl: fn => {
       fetchImpl = async url => {
         fetchCalls.push(url);
@@ -488,9 +516,63 @@ test('accessibility structural requirements in HTML and CSS', () => {
   }
   assert.match(html, /<main id="map" aria-label="[^"]+"/);
   assert.match(css, /:focus-visible/);
+  assert.match(css, /\.rangyatra-cluster/);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
   assert.doesNotMatch(css, /\.tag\.featured-tag\{[^}]*background:\s*var\(--gold\)/);
   assert.doesNotMatch(css, /\.credit\{[^}]*color:\s*#88776b/);
+  assert.match(app, /Architecture:\s*"#875812"/);
+  assert.match(css, /\.pin-architecture,\.legend-dot-architecture\{background:#875812\}/);
+});
+
+test('security hardening: SRI hashes on unpkg assets and vercel.json security headers', () => {
+  const unpkgTags = html.match(/<(link|script)\b[^>]*https:\/\/unpkg\.com\/[^>]*>/g) || [];
+  assert.equal(unpkgTags.length, 5);
+  for (const tag of unpkgTags) {
+    assert.match(tag, /\bintegrity="sha384-[A-Za-z0-9+/=]+"/, `Missing SHA-384 SRI on ${tag}`);
+    assert.match(tag, /\bcrossorigin="anonymous"/, `Missing crossorigin="anonymous" on ${tag}`);
+  }
+
+  const vercelConfig = JSON.parse(fs.readFileSync(path.join(rootDir, 'vercel.json'), 'utf8'));
+  const globalRule = vercelConfig.headers.find(h => h.source === '/(.*)');
+  assert.ok(globalRule, 'Missing global /(.*) header rule in vercel.json');
+  const headerMap = Object.fromEntries(globalRule.headers.map(h => [h.key.toLowerCase(), h.value]));
+  assert.match(headerMap['content-security-policy'], /default-src 'self'/);
+  assert.match(headerMap['content-security-policy'], /frame-ancestors 'none'/);
+  assert.match(headerMap['content-security-policy'], /object-src 'none'/);
+  assert.equal(headerMap['x-content-type-options'], 'nosniff');
+  assert.equal(headerMap['x-frame-options'], 'DENY');
+  assert.ok(headerMap['referrer-policy']);
+  assert.ok(headerMap['permissions-policy']);
+});
+
+test('keyboard Space activation on markers and cluster button semantics', () => {
+  const { sandbox, addedMarkers } = createHarness();
+  const marker = addedMarkers[0];
+  let firedClick = false;
+  marker.fire = ev => { if (ev === 'click') firedClick = true; };
+
+  // Trigger marker 'add' event by capturing registered listeners via harness or testing labelClusterMarkers
+  const clusterEl = {
+    textContent: '2',
+    attributes: {},
+    dataset: {},
+    _events: {},
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    hasAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attributes, k); },
+    addEventListener(type, fn) { (this._events[type] ||= []).push(fn); },
+    click() { this._clicked = true; }
+  };
+  const origQsa = sandbox.document.querySelectorAll;
+  sandbox.document.querySelectorAll = sel => (sel === '.rangyatra-cluster' ? [clusterEl] : origQsa(sel));
+  sandbox.labelClusterMarkers();
+  assert.equal(clusterEl.attributes.role, 'button');
+  assert.equal(clusterEl.attributes.tabindex, '0');
+  assert.match(clusterEl.attributes['aria-label'], /2 art locations/);
+  let prevented = false;
+  clusterEl._events.keydown.forEach(fn => fn({ key: ' ', preventDefault() { prevented = true; } }));
+  assert.equal(prevented, true);
+  assert.equal(clusterEl._clicked, true);
+  assert.equal(firedClick, false);
 });
 
 test('image URL selection prefers thumbnails, uses 500px Commons thumbs, and fixes 5 art-tradition slugs', () => {
@@ -747,4 +829,84 @@ test('image fetch failures and img load errors fall back gracefully and sync pop
   assert.equal(puriMarker._place._photoStatus, 'failed');
   assert.match(puriMarker._popupContent, /photo-fallback/);
   assert.doesNotMatch(puriMarker._popupContent, /<img\b/i);
+});
+
+test('popup lifecycle guards _adjustPan when popup closes before rAF or image load executes', async () => {
+  const { mapStub, addedMarkers, fetchCalls, setFetchImpl, triggerPopupOpen, flushRaf } = createHarness({ deferRaf: true });
+
+  let resolveFetch;
+  setFetchImpl(() => new Promise(resolve => {
+    resolveFetch = () => resolve({
+      ok: true,
+      json: async () => ({
+        title: 'Khajuraho Group of Monuments',
+        thumbnail: { source: 'https://thumb.wikimedia.org/330px-Khajuraho.jpg', width: 330, height: 230 }
+      })
+    });
+  }));
+
+  function makePopupDom(marker) {
+    const imgEl = {
+      complete: false,
+      naturalWidth: 0,
+      dataset: {},
+      _events: {},
+      addEventListener(type, fn) { (this._events[type] ||= []).push(fn); },
+      removeEventListener(type, fn) {
+        this._events[type] = (this._events[type] || []).filter(f => f !== fn);
+      },
+      dispatchEvent(type) { (this._events[type] || []).forEach(fn => fn()); }
+    };
+    const popupRoot = { getAttribute: attr => (attr === 'data-place-name' ? marker._place.name : null) };
+    return {
+      imgEl,
+      querySelector(sel) {
+        if (sel === '.popup') return popupRoot;
+        if (sel === '.popup-photo img') return marker._place.image ? imgEl : null;
+        if (sel === '.leaflet-popup-close-button') return null;
+        return null;
+      }
+    };
+  }
+
+  const khajurahoMarker = addedMarkers.find(m => m._place.name === 'Khajuraho');
+  let setContentCalls = 0;
+  const origSetPopupContent = khajurahoMarker.setPopupContent.bind(khajurahoMarker);
+  khajurahoMarker.setPopupContent = content => {
+    setContentCalls += 1;
+    return origSetPopupContent(content);
+  };
+
+  // 1. Popup closes BEFORE popupopen rAF executes -> must not call _adjustPan or throw _panAnim TypeError
+  khajurahoMarker.openPopup();
+  const dom1 = makePopupDom(khajurahoMarker);
+  triggerPopupOpen(khajurahoMarker, dom1);
+  mapStub.closePopup();
+  assert.doesNotThrow(() => flushRaf());
+  assert.equal(khajurahoMarker.getPopup()._adjustPanCalls, 0);
+
+  // 2. Popup reopens while in-flight, resolves, then closes BEFORE ensureMarkerPhoto rAF and img load fire
+  khajurahoMarker.openPopup();
+  const dom2 = makePopupDom(khajurahoMarker);
+  triggerPopupOpen(khajurahoMarker, dom2);
+  assert.equal(fetchCalls.length, 1);
+  resolveFetch();
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(setContentCalls, 1);
+
+  // Close popup while ensureMarkerPhoto rAF and img load are pending
+  mapStub.closePopup();
+  assert.doesNotThrow(() => flushRaf());
+  assert.doesNotThrow(() => dom2.imgEl.dispatchEvent('load'));
+  assert.equal(khajurahoMarker.getPopup()._adjustPanCalls, 0);
+
+  // 3. Popup remains open and image loads normally -> _adjustPan executes cleanly
+  khajurahoMarker.openPopup();
+  const dom3 = makePopupDom(khajurahoMarker);
+  triggerPopupOpen(khajurahoMarker, dom3);
+  flushRaf();
+  const panBeforeLoad = khajurahoMarker.getPopup()._adjustPanCalls;
+  assert.ok(panBeforeLoad >= 1);
+  dom3.imgEl.dispatchEvent('load');
+  assert.equal(khajurahoMarker.getPopup()._adjustPanCalls, panBeforeLoad + 1);
 });
