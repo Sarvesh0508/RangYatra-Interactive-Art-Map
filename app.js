@@ -44,14 +44,14 @@ const places = [
   {
     name:"Puri", lat:19.813, lng:85.831, state:"Odisha",
     art:"Pattachitra painting", category:"Painting",
-    wiki:"Jagannath_Temple,_Puri",
+    wiki:"Pattachitra",
     icon:"◉", era:"Traditional Odisha art, c. 12th century onward",
     desc:"Centred on the Jagannath Temple, Puri is home to Pattachitra — cloth-based scroll painting made with natural pigments on canvas stiffened with tamarind-seed paste. Artists render religious narratives, especially the legends of Jagannath, Krishna and Radha, in bold outlines and flat, jewel-toned colour, a style closely tied to the temple's ritual and festival calendar."
   },
   {
     name:"Jaipur", lat:26.912, lng:75.787, state:"Rajasthan",
     art:"Rajasthani miniature painting", category:"Painting",
-    wiki:"Hawa_Mahal",
+    wiki:"Rajput_painting",
     icon:"❈", era:"Medieval and early-modern courts, c. 16th – 19th century",
     desc:"Founded in 1727 by Sawai Jai Singh II, Jaipur became a major seat of Rajput court patronage, developing a miniature painting style distinct from neighbouring Mewar and Marwar schools. Artists depicted courtly ceremony, hunting expeditions, religious devotion and portraiture in fine detail, often on paper prepared with a burnished, ivory-smooth surface."
   },
@@ -65,7 +65,7 @@ const places = [
   {
     name:"Kutch", lat:23.73, lng:69.86, state:"Gujarat",
     art:"Rogan & textile traditions", category:"Craft",
-    wiki:"Kutch_district",
+    wiki:"Rogan_painting",
     icon:"✹", era:"Living craft tradition, 300+ years old",
     desc:"Kutch is renowned for a cluster of distinctive textile and surface-art traditions kept alive by a handful of family workshops, most notably Rogan painting — a technique using thick, castor-oil-based paint drawn freehand or stamped onto cloth in elaborate floral and geometric designs, alongside the region's celebrated embroidery, bandhani tie-dye and block printing."
   },
@@ -79,7 +79,7 @@ const places = [
   {
     name:"Kolkata", lat:22.5726, lng:88.3639, state:"West Bengal",
     art:"Bengal folk & modern art movements", category:"Folk",
-    wiki:"Victoria_Memorial,_Kolkata",
+    wiki:"Bengal_School_of_Art",
     icon:"✎", era:"19th – 20th century onward",
     desc:"As capital of British India until 1911, Kolkata became the crucible of the Bengal School of Art in the early 20th century, led by figures such as Abanindranath Tagore who sought a modern Indian idiom distinct from colonial academic realism. The city's wider visual culture also includes the older folk tradition of Kalighat painting, made by local artists for pilgrims near the Kalighat temple."
   },
@@ -107,7 +107,7 @@ const places = [
   {
     name:"Mysuru", lat:12.3052, lng:76.6552, state:"Karnataka",
     art:"Mysore painting", category:"Painting",
-    wiki:"Mysore_Palace",
+    wiki:"Mysore_painting",
     icon:"❖", era:"18th century onward (Wodeyar patronage)",
     desc:"Nurtured under the patronage of the Wodeyar rulers of Mysore, this painting tradition is known for finely detailed devotional compositions of Hindu deities, delicate gesso relief work overlaid with gold leaf, and richly decorative borders. The style reached its peak in the 19th century and remains a living craft practised by artist families in Mysuru today, closely associated with the Mysore Palace itself."
   }
@@ -245,7 +245,7 @@ function popup(p) {
   const safeCredit = p.imageCredit ? `Photo &amp; text: ${escapeHtml(p.imageCredit)}` : "Text: original";
   const safeImage = sanitizeImageUrl(p.image);
   const photoInner = safeImage
-    ? `<img src="${escapeHtml(safeImage)}" alt="${safeName} location photograph" decoding="async">`
+    ? `<img src="${escapeHtml(safeImage)}" alt="${safeName} location photograph" loading="lazy" decoding="async">`
     : `<span style="font-size:42px" aria-hidden="true">${safeIcon}</span>`;
   const photoClass = safeImage ? "popup-photo" : "popup-photo photo-fallback";
   return `
@@ -283,6 +283,217 @@ places.forEach(p => {
   markers.push(marker);
 });
 
+const MAX_DIRECT_IMAGE_DIMENSION = 800;
+const MAX_DIRECT_IMAGE_BYTES = 350 * 1024;
+
+function isSmallDirectImage(width, height, bytes) {
+  const w = Number(width);
+  const h = Number(height);
+  if (!(w > 0 && h > 0 && w <= MAX_DIRECT_IMAGE_DIMENSION && h <= MAX_DIRECT_IMAGE_DIMENSION)) {
+    return false;
+  }
+  if (bytes !== undefined && bytes !== null) {
+    const b = Number(bytes);
+    if (!(b > 0 && b <= MAX_DIRECT_IMAGE_BYTES)) return false;
+  }
+  return true;
+}
+
+function selectSummaryImage(data) {
+  if (data?.thumbnail && data.thumbnail.source) {
+    const tw = Number(data.thumbnail.width);
+    const th = Number(data.thumbnail.height);
+    if (!tw || !th || (tw <= MAX_DIRECT_IMAGE_DIMENSION && th <= MAX_DIRECT_IMAGE_DIMENSION)) {
+      return data.thumbnail.source;
+    }
+  }
+  if (data?.originalimage && data.originalimage.source) {
+    if (isSmallDirectImage(data.originalimage.width, data.originalimage.height)) {
+      return data.originalimage.source;
+    }
+  }
+  return "";
+}
+
+function applyPhotoFallback(popupEl, marker) {
+  const container = popupEl.querySelector(".popup-photo");
+  const placeName = popupEl.querySelector(".popup")?.getAttribute("data-place-name");
+  const place = marker?._place || places.find(item => item.name === placeName);
+  if (place) {
+    place.image = "";
+    place.imageCredit = "";
+    place._photoStatus = "failed";
+  }
+  if (marker) {
+    marker._syncedImage = "";
+  }
+  if (container && place) {
+    container.classList.add("photo-fallback");
+    container.innerHTML = `<span style="font-size:42px" aria-hidden="true">${escapeHtml(place.icon)}</span>`;
+  }
+  const creditEl = popupEl.querySelector(".popup-credit");
+  if (creditEl) {
+    creditEl.textContent = "Text: original";
+  }
+  if (marker && place && typeof marker.setPopupContent === "function") {
+    marker.setPopupContent(popup(place));
+  }
+}
+
+function bindPopupMediaHandlers(popupEl, popupObj, marker) {
+  const img = popupEl.querySelector(".popup-photo img");
+  if (!img || img.dataset?.boundPhotoHandlers === "true") return;
+  if (img.dataset) {
+    img.dataset.boundPhotoHandlers = "true";
+  }
+
+  let onLoad;
+  let onError;
+  const cleanup = () => {
+    if (typeof img.removeEventListener === "function") {
+      img.removeEventListener("load", onLoad);
+      img.removeEventListener("error", onError);
+    }
+  };
+
+  onLoad = () => {
+    cleanup();
+    if (typeof popupObj?._adjustPan === "function") {
+      popupObj._adjustPan();
+    }
+  };
+  onError = () => {
+    cleanup();
+    applyPhotoFallback(popupEl, marker);
+  };
+
+  if (img.complete) {
+    if (img.naturalWidth > 0) {
+      onLoad();
+    } else {
+      onError();
+    }
+    return;
+  }
+
+  img.addEventListener("load", onLoad, { once: true });
+  img.addEventListener("error", onError, { once: true });
+}
+
+const photoRequests = new Map();
+
+async function fetchCommonsThumbnail(query, titlePattern, limit = 10) {
+  const endpoint =
+    "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=" +
+    encodeURIComponent(query) +
+    `&gsrnamespace=6&gsrlimit=${limit}&prop=imageinfo&iiprop=url|size&iiurlwidth=500&format=json&origin=*`;
+  const response = await fetch(endpoint);
+  if (!response.ok) return "";
+  const data = await response.json();
+  const pages = Object.values(data?.query?.pages || {});
+  const match = pages.find(item => titlePattern.test(item.title || ""));
+  const imageInfo = match?.imageinfo?.[0];
+  if (imageInfo?.thumburl) return imageInfo.thumburl;
+  if (imageInfo?.url && isSmallDirectImage(imageInfo.width, imageInfo.height, imageInfo.size)) {
+    return imageInfo.url;
+  }
+  return "";
+}
+
+async function loadPlacePhoto(p) {
+  if (!p) return p;
+  if (p._photoStatus === "loaded" || p._photoStatus === "unavailable" || p._photoStatus === "failed") {
+    return p;
+  }
+  if (photoRequests.has(p)) {
+    return photoRequests.get(p);
+  }
+
+  p._photoStatus = "loading";
+  const request = (async () => {
+    try {
+      if (p.name === "Ellora Caves") {
+        const thumbUrl = await fetchCommonsThumbnail("filetype:bitmap Ellora caves Kailasa temple", /ellora|kailasa/i, 10);
+        if (thumbUrl) {
+          p.image = thumbUrl;
+          p.imageCredit = "Wikimedia Commons — Ellora Caves";
+          p._photoStatus = "loaded";
+          return p;
+        }
+        p._photoStatus = "unavailable";
+        return p;
+      }
+
+      const response = await fetch("https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(p.wiki));
+      if (!response.ok) {
+        p._photoStatus = "error";
+        return p;
+      }
+
+      const data = await response.json();
+      const source = selectSummaryImage(data);
+      if (source) {
+        p.image = source;
+        p.imageCredit = "Wikipedia — " + (data.title || p.name);
+        p._photoStatus = "loaded";
+        return p;
+      }
+
+      if (p.name === "Srinagar") {
+        const thumbUrl = await fetchCommonsThumbnail("filetype:bitmap Kashmir papier mache", /papier|mache|kashmir/i, 6);
+        if (thumbUrl) {
+          p.image = thumbUrl;
+          p.imageCredit = "Wikimedia Commons — Kashmiri papier-mâché";
+          p._photoStatus = "loaded";
+          return p;
+        }
+      }
+
+      p._photoStatus = "unavailable";
+    } catch (error) {
+      // Keep the designed fallback; a failed photo lookup must not break the map.
+      p._photoStatus = "error";
+    } finally {
+      photoRequests.delete(p);
+    }
+    return p;
+  })();
+
+  photoRequests.set(p, request);
+  return request;
+}
+
+function isMarkerPopupOpen(marker) {
+  const activePopup = map._popup;
+  if (!activePopup || !map.hasLayer(activePopup)) return false;
+  const markerPopup = typeof marker?.getPopup === "function" ? marker.getPopup() : null;
+  if (markerPopup && activePopup === markerPopup) return true;
+  const activeName = activePopup.getElement?.()?.querySelector(".popup")?.getAttribute("data-place-name");
+  return Boolean(activeName && activeName === marker?._place?.name);
+}
+
+async function ensureMarkerPhoto(marker) {
+  if (!marker?._place) return;
+  const hadImage = Boolean(marker._place.image);
+  await loadPlacePhoto(marker._place);
+  if (!marker._place.image || hadImage || marker._syncedImage === marker._place.image) return;
+  marker._syncedImage = marker._place.image;
+
+  if (typeof marker.setPopupContent === "function") {
+    marker.setPopupContent(popup(marker._place));
+  }
+  if (isMarkerPopupOpen(marker)) {
+    const activePopup = map._popup;
+    const openEl = activePopup?.getElement?.();
+    if (openEl) {
+      bindPopupMediaHandlers(openEl, activePopup, marker);
+    }
+    if (typeof activePopup?._adjustPan === "function") {
+      requestAnimationFrame(() => activePopup._adjustPan());
+    }
+  }
+}
+
 map.on("popupopen", event => {
   const popupEl = event.popup.getElement();
   if (!popupEl) return;
@@ -293,28 +504,14 @@ map.on("popupopen", event => {
     requestAnimationFrame(() => event.popup._adjustPan());
   }
 
-  // Attach image error fallback safely without inline JS attributes
-  const img = popupEl.querySelector(".popup-photo img");
-  if (img) {
-    const onLoad = () => {
-      if (typeof event.popup._adjustPan === "function") {
-        event.popup._adjustPan();
-      }
-    };
-    if (img.complete && img.naturalWidth > 0) {
-      onLoad();
-    } else {
-      img.addEventListener("load", onLoad, { once: true });
-      img.addEventListener("error", () => {
-        const container = img.parentElement;
-        const placeName = popupEl.querySelector(".popup")?.getAttribute("data-place-name");
-        const place = places.find(item => item.name === placeName);
-        if (container && place) {
-          container.classList.add("photo-fallback");
-          container.innerHTML = `<span style="font-size:42px" aria-hidden="true">${escapeHtml(place.icon)}</span>`;
-        }
-      }, { once: true });
-    }
+  const placeName = popupEl.querySelector(".popup")?.getAttribute("data-place-name");
+  const marker = event.popup._source || markers.find(item => item._place.name === placeName);
+
+  // Attach image load/error handlers safely without inline JS attributes
+  bindPopupMediaHandlers(popupEl, event.popup, marker);
+
+  if (marker) {
+    ensureMarkerPhoto(marker);
   }
 
   const closeBtn = popupEl.querySelector(".leaflet-popup-close-button");
@@ -339,58 +536,6 @@ document.addEventListener("keydown", event => {
     map.closePopup();
   }
 });
-
-// Resolve a real photo for each location straight from Wikipedia/Wikimedia Commons
-// at load time, falling back to the designed icon banner if unavailable.
-async function resolvePhotos() {
-  await Promise.all(places.map(async p => {
-    try {
-      if (p.name === "Ellora Caves") {
-        const query = "filetype:bitmap Ellora caves Kailasa temple";
-        const endpoint = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=" + encodeURIComponent(query) + "&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url&iiurlwidth=900&format=json&origin=*";
-        const response = await fetch(endpoint);
-        if (response.ok) {
-          const data = await response.json();
-          const pages = Object.values(data.query?.pages || {});
-          const match = pages.find(item => /ellora|kailasa/i.test(item.title || ""));
-          const imageInfo = match?.imageinfo?.[0];
-          if (imageInfo?.thumburl || imageInfo?.url) {
-            p.image = imageInfo.thumburl || imageInfo.url;
-            p.imageCredit = "Wikimedia Commons — Ellora Caves";
-          }
-        }
-      } else {
-        const response = await fetch("https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(p.wiki));
-        if (response.ok) {
-          const data = await response.json();
-          const source = (data.originalimage && data.originalimage.source) || (data.thumbnail && data.thumbnail.source);
-          if (source) {
-            p.image = source;
-            p.imageCredit = "Wikipedia — " + (data.title || p.name);
-          }
-        }
-        if (!p.image && p.name === "Srinagar") {
-          const query = "filetype:bitmap Kashmir papier mache";
-          const endpoint = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=" + encodeURIComponent(query) + "&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url&iiurlwidth=900&format=json&origin=*";
-          const fallbackRes = await fetch(endpoint);
-          if (fallbackRes.ok) {
-            const fallbackData = await fallbackRes.json();
-            const pages = Object.values(fallbackData.query?.pages || {});
-            const match = pages.find(item => /papier|mache|kashmir/i.test(item.title || ""));
-            const imageInfo = match?.imageinfo?.[0];
-            if (imageInfo?.thumburl || imageInfo?.url) {
-              p.image = imageInfo.thumburl || imageInfo.url;
-              p.imageCredit = "Wikimedia Commons — Kashmiri papier-mâché";
-            }
-          }
-        }
-      }
-    } catch (error) {
-      // Keep the designed fallback; a failed photo lookup must not break the map.
-    }
-  }));
-  markers.forEach(marker => marker.setPopupContent(popup(marker._place)));
-}
 
 function getSearchQuery() {
   const input = document.getElementById("search");
@@ -656,4 +801,3 @@ document.querySelectorAll(".filter[data-filter]").forEach(btn => {
 renderFeaturedChips();
 updateStateCount();
 renderList();
-resolvePhotos();
