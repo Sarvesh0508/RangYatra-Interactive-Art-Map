@@ -219,12 +219,12 @@ header.collapsed .header-toggle{transform:none}
   .fchip{min-height:44px;padding:10px 13px;font-size:12px;display:inline-flex;align-items:center;justify-content:center}
   .reset-map{min-height:44px;padding:10px 12px;font-size:12.5px}
   #map{height:min(72dvh,560px);min-height:400px}
-  header{padding:12px 5vw}
-  .brand,.header-body{padding-right:52px}
-  h1{font-size:28px;margin:4px 0;padding-right:52px}
-  .subtitle{font-size:12.5px;line-height:1.4;margin-bottom:4px}
-  .subtitle.extra{font-size:11.5px;line-height:1.35;margin-bottom:0}
-  .header-body{max-height:200px}
+  header{padding:10px 5vw 12px}
+  .brand{font-size:9.5px;letter-spacing:1.4px;padding-right:52px}
+  h1{font-size:26px;margin:2px 0 4px;padding-right:52px}
+  .subtitle{font-size:12px;line-height:1.38;margin-bottom:4px}
+  .subtitle.extra{font-size:11px;line-height:1.35;margin-bottom:0}
+  .header-body{max-height:220px}
   #siteHeader.collapsed{padding:9px 5vw;min-height:56px}
   #siteHeader.collapsed h1{font-size:24px}
   #siteHeader.collapsed .header-toggle,
