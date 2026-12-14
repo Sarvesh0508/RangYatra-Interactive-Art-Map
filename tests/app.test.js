@@ -488,9 +488,63 @@ test('accessibility structural requirements in HTML and CSS', () => {
   }
   assert.match(html, /<main id="map" aria-label="[^"]+"/);
   assert.match(css, /:focus-visible/);
+  assert.match(css, /\.rangyatra-cluster/);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
   assert.doesNotMatch(css, /\.tag\.featured-tag\{[^}]*background:\s*var\(--gold\)/);
   assert.doesNotMatch(css, /\.credit\{[^}]*color:\s*#88776b/);
+  assert.match(app, /Architecture:\s*"#875812"/);
+  assert.match(css, /\.pin-architecture,\.legend-dot-architecture\{background:#875812\}/);
+});
+
+test('security hardening: SRI hashes on unpkg assets and vercel.json security headers', () => {
+  const unpkgTags = html.match(/<(link|script)\b[^>]*https:\/\/unpkg\.com\/[^>]*>/g) || [];
+  assert.equal(unpkgTags.length, 5);
+  for (const tag of unpkgTags) {
+    assert.match(tag, /\bintegrity="sha384-[A-Za-z0-9+/=]+"/, `Missing SHA-384 SRI on ${tag}`);
+    assert.match(tag, /\bcrossorigin="anonymous"/, `Missing crossorigin="anonymous" on ${tag}`);
+  }
+
+  const vercelConfig = JSON.parse(fs.readFileSync(path.join(rootDir, 'vercel.json'), 'utf8'));
+  const globalRule = vercelConfig.headers.find(h => h.source === '/(.*)');
+  assert.ok(globalRule, 'Missing global /(.*) header rule in vercel.json');
+  const headerMap = Object.fromEntries(globalRule.headers.map(h => [h.key.toLowerCase(), h.value]));
+  assert.match(headerMap['content-security-policy'], /default-src 'self'/);
+  assert.match(headerMap['content-security-policy'], /frame-ancestors 'none'/);
+  assert.match(headerMap['content-security-policy'], /object-src 'none'/);
+  assert.equal(headerMap['x-content-type-options'], 'nosniff');
+  assert.equal(headerMap['x-frame-options'], 'DENY');
+  assert.ok(headerMap['referrer-policy']);
+  assert.ok(headerMap['permissions-policy']);
+});
+
+test('keyboard Space activation on markers and cluster button semantics', () => {
+  const { sandbox, addedMarkers } = createHarness();
+  const marker = addedMarkers[0];
+  let firedClick = false;
+  marker.fire = ev => { if (ev === 'click') firedClick = true; };
+
+  // Trigger marker 'add' event by capturing registered listeners via harness or testing labelClusterMarkers
+  const clusterEl = {
+    textContent: '2',
+    attributes: {},
+    dataset: {},
+    _events: {},
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    hasAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attributes, k); },
+    addEventListener(type, fn) { (this._events[type] ||= []).push(fn); },
+    click() { this._clicked = true; }
+  };
+  const origQsa = sandbox.document.querySelectorAll;
+  sandbox.document.querySelectorAll = sel => (sel === '.rangyatra-cluster' ? [clusterEl] : origQsa(sel));
+  sandbox.labelClusterMarkers();
+  assert.equal(clusterEl.attributes.role, 'button');
+  assert.equal(clusterEl.attributes.tabindex, '0');
+  assert.match(clusterEl.attributes['aria-label'], /2 art locations/);
+  let prevented = false;
+  clusterEl._events.keydown.forEach(fn => fn({ key: ' ', preventDefault() { prevented = true; } }));
+  assert.equal(prevented, true);
+  assert.equal(clusterEl._clicked, true);
+  assert.equal(firedClick, false);
 });
 
 test('image URL selection prefers thumbnails, uses 500px Commons thumbs, and fixes 5 art-tradition slugs', () => {
