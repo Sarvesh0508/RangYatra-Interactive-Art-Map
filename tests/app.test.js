@@ -42,6 +42,7 @@ function createHarness() {
       _innerHTML: '',
       isConnected: true,
       _events: {},
+      dataset: {},
       get className() { return Array.from(this._classes || []); },
       set className(val) {
         this._classes = String(val).split(/\s+/).filter(Boolean);
@@ -125,6 +126,11 @@ function createHarness() {
   const mapEvents = {};
   let popupOpen = false;
   let lastView = null;
+  const fetchCalls = [];
+  let fetchImpl = async url => {
+    fetchCalls.push(url);
+    return { ok: false, json: async () => ({}) };
+  };
 
   const mapStub = {
     _zoom: 5,
@@ -142,7 +148,7 @@ function createHarness() {
     on(ev, fn) { (mapEvents[ev] ||= []).push(fn); },
     once(ev, fn) { (mapEvents[ev] ||= []).push(fn); },
     off(ev, fn) { mapEvents[ev] = (mapEvents[ev] || []).filter(f => f !== fn); },
-    hasLayer(layer) { return layer && popupOpen; },
+    hasLayer(layer) { return Boolean(layer && popupOpen && layer === this._popup); },
     closePopup() {
       if (popupOpen) {
         popupOpen = false;
@@ -175,15 +181,25 @@ function createHarness() {
     DomUtil: { create: (tag, cls) => makeElement(tag, {}, [cls]) },
     marker(coords, opts) {
       const markerEl = makeElement('div', { tabindex: '0', role: 'button' }, ['leaflet-marker-icon']);
-      const popupObj = { options: {}, getElement: () => null, _adjustPan() {} };
+      const popupObj = {
+        options: {},
+        _source: null,
+        _adjustPanCalls: 0,
+        _el: null,
+        getElement: () => popupObj._el,
+        _adjustPan() { popupObj._adjustPanCalls += 1; }
+      };
       const m = {
         coords,
         opts,
         _popupContent: '',
         bindPopup(content) { this._popupContent = content; return this; },
         setPopupContent(content) { this._popupContent = content; },
+        getPopup() { return popupObj; },
+        isPopupOpen() { return popupOpen && mapStub._popup === popupObj; },
         openPopup() {
           popupOpen = true;
+          popupObj._source = m;
           mapStub._popup = popupObj;
           return this;
         },
@@ -213,14 +229,16 @@ function createHarness() {
     window: win,
     document: doc,
     L: LStub,
-    fetch: async () => ({ ok: false, json: async () => ({}) }),
+    fetch: url => fetchImpl(url),
     Set,
+    Map,
     URL,
     Date: FakeDate,
     Math,
     String,
     Object,
     Array,
+    Promise,
     setTimeout: fn => { fn(); return 1; },
     requestAnimationFrame: fn => fn(),
     console
@@ -236,6 +254,20 @@ function createHarness() {
     win,
     clusterGroup,
     mapStub,
+    addedMarkers,
+    fetchCalls,
+    setFetchImpl: fn => {
+      fetchImpl = async url => {
+        fetchCalls.push(url);
+        return fn(url);
+      };
+    },
+    triggerPopupOpen: (marker, popupEl) => {
+      const popupObj = marker.getPopup();
+      popupObj._source = marker;
+      popupObj._el = popupEl || null;
+      (mapEvents.popupopen || []).forEach(fn => fn({ popup: popupObj }));
+    },
     advanceTime: ms => { nowMs += ms; },
     getLastView: () => lastView,
     isPopupOpen: () => popupOpen,
@@ -459,4 +491,260 @@ test('accessibility structural requirements in HTML and CSS', () => {
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
   assert.doesNotMatch(css, /\.tag\.featured-tag\{[^}]*background:\s*var\(--gold\)/);
   assert.doesNotMatch(css, /\.credit\{[^}]*color:\s*#88776b/);
+});
+
+test('image URL selection prefers thumbnails, uses 500px Commons thumbs, and fixes 5 art-tradition slugs', () => {
+  const { sandbox } = createHarness();
+  const places = vm.runInContext('places', sandbox);
+
+  const expectedSlugs = {
+    Jaipur: 'Rajput_painting',
+    Kutch: 'Rogan_painting',
+    Kolkata: 'Bengal_School_of_Art',
+    Mysuru: 'Mysore_painting',
+    Puri: 'Pattachitra',
+    Srinagar: 'Kashmir_papier-mâché'
+  };
+  for (const [name, expectedWiki] of Object.entries(expectedSlugs)) {
+    const place = places.find(p => p.name === name);
+    assert.ok(place, `Missing place ${name}`);
+    assert.equal(place.wiki, expectedWiki, `Unexpected wiki slug for ${name}`);
+  }
+
+  // Thumbnail preferred over originalimage
+  assert.equal(
+    sandbox.selectSummaryImage({
+      thumbnail: { source: 'https://thumb.wikimedia.org/330px-test.jpg', width: 330, height: 240 },
+      originalimage: { source: 'https://upload.wikimedia.org/full-test.jpg', width: 4000, height: 3000 }
+    }),
+    'https://thumb.wikimedia.org/330px-test.jpg'
+  );
+  // Multi-megabyte/oversized originalimage without thumbnail is rejected safely (returns "")
+  assert.equal(
+    sandbox.selectSummaryImage({
+      originalimage: { source: 'https://upload.wikimedia.org/huge-only.jpg', width: 2848, height: 4288 }
+    }),
+    ''
+  );
+  // Originalimage without known dimensions is also rejected safely
+  assert.equal(
+    sandbox.selectSummaryImage({
+      originalimage: { source: 'https://upload.wikimedia.org/unknown-size.jpg' }
+    }),
+    ''
+  );
+  // Small originalimage (<= 800x800) is accepted if thumbnail is absent
+  assert.equal(
+    sandbox.selectSummaryImage({
+      originalimage: { source: 'https://upload.wikimedia.org/small-only.jpg', width: 500, height: 400 }
+    }),
+    'https://upload.wikimedia.org/small-only.jpg'
+  );
+  assert.equal(sandbox.selectSummaryImage({}), '');
+
+  // Popup img includes loading="lazy"
+  const rendered = sandbox.popup({
+    name: 'Jaipur',
+    category: 'Painting',
+    state: 'Rajasthan',
+    art: 'Rajasthani miniature painting',
+    desc: 'Desc',
+    era: 'Medieval',
+    icon: '❈',
+    image: 'https://thumb.wikimedia.org/330px-Shahadin_001.jpg',
+    imageCredit: 'Wikipedia — Rajput painting'
+  });
+  assert.match(rendered, /loading="lazy"/);
+});
+
+test('lazy loading defers photo fetches until popupopen, deduplicates in-flight calls, and updates open popup', async () => {
+  const { sandbox, mapStub, addedMarkers, fetchCalls, setFetchImpl, triggerPopupOpen } = createHarness();
+
+  // Startup must not trigger any photo fetches
+  assert.equal(fetchCalls.length, 0);
+
+  let resolveFetch;
+  setFetchImpl(url => new Promise(resolve => {
+    resolveFetch = () => resolve({
+      ok: true,
+      json: async () => ({
+        title: 'Rajput painting',
+        thumbnail: { source: 'https://thumb.wikimedia.org/330px-Shahadin_001.jpg' },
+        originalimage: { source: 'https://upload.wikimedia.org/Shahadin_001.jpg' }
+      })
+    });
+  }));
+
+  const jaipurMarker = addedMarkers.find(m => m._place.name === 'Jaipur');
+  assert.ok(jaipurMarker);
+
+  function makePopupDom(marker, imgComplete = false, imgNaturalWidth = 0) {
+    const imgEl = {
+      complete: imgComplete,
+      naturalWidth: imgNaturalWidth,
+      dataset: {},
+      _events: {},
+      addEventListener(type, fn) { (this._events[type] ||= []).push(fn); },
+      removeEventListener(type, fn) {
+        this._events[type] = (this._events[type] || []).filter(f => f !== fn);
+      },
+      dispatchEvent(type) { (this._events[type] || []).forEach(fn => fn()); }
+    };
+    const photoContainer = {
+      classList: {
+        _set: new Set(['popup-photo']),
+        add(c) { this._set.add(c); },
+        contains(c) { return this._set.has(c); }
+      },
+      innerHTML: ''
+    };
+    const creditEl = { textContent: 'Text: original' };
+    const popupRoot = { getAttribute: attr => (attr === 'data-place-name' ? marker._place.name : null) };
+    return {
+      imgEl,
+      photoContainer,
+      creditEl,
+      querySelector(sel) {
+        if (sel === '.popup') return popupRoot;
+        if (sel === '.popup-photo') return photoContainer;
+        if (sel === '.popup-photo img') return marker._place.image ? imgEl : null;
+        if (sel === '.popup-credit') return creditEl;
+        if (sel === '.leaflet-popup-close-button') return null;
+        return null;
+      }
+    };
+  }
+
+  let setContentCalls = 0;
+  const origSetPopupContent = jaipurMarker.setPopupContent.bind(jaipurMarker);
+  jaipurMarker.setPopupContent = content => {
+    setContentCalls += 1;
+    return origSetPopupContent(content);
+  };
+
+  jaipurMarker.openPopup();
+  const popupDom = makePopupDom(jaipurMarker);
+  triggerPopupOpen(jaipurMarker, popupDom);
+
+  // Close and reopen while fetch is still in-flight -> must not duplicate fetch or setPopupContent
+  jaipurMarker.getPopup()._el = null;
+  mapStub.closePopup();
+  jaipurMarker.openPopup();
+  triggerPopupOpen(jaipurMarker, popupDom);
+  assert.equal(fetchCalls.length, 1);
+  assert.match(fetchCalls[0], /Rajput_painting$/);
+
+  resolveFetch();
+  await new Promise(r => setTimeout(r, 0));
+
+  assert.equal(setContentCalls, 1);
+  assert.equal(jaipurMarker._place.image, 'https://thumb.wikimedia.org/330px-Shahadin_001.jpg');
+  assert.match(jaipurMarker._popupContent, /330px-Shahadin_001\.jpg/);
+  assert.equal(popupDom.imgEl.dataset.boundPhotoHandlers, 'true');
+
+  // Triggering img load adjusts popup pan and cleans up listeners
+  const panBefore = jaipurMarker.getPopup()._adjustPanCalls;
+  popupDom.imgEl.dispatchEvent('load');
+  assert.equal(jaipurMarker.getPopup()._adjustPanCalls, panBefore + 1);
+  assert.equal((popupDom.imgEl._events.load || []).length, 0);
+  assert.equal((popupDom.imgEl._events.error || []).length, 0);
+
+  // Reopening cached marker must not fetch again
+  triggerPopupOpen(jaipurMarker, popupDom);
+  assert.equal(fetchCalls.length, 1);
+
+  // Ellora uses Commons 500px thumbnail request only when opened
+  setFetchImpl(async url => ({
+    ok: true,
+    json: async () => ({
+      query: {
+        pages: {
+          1: {
+            title: 'File:Ellora Caves, India, Pillars at Kailasa Temple.jpg',
+            imageinfo: [{
+              thumburl: 'https://thumb.wikimedia.org/500px-Ellora.jpg',
+              url: 'https://upload.wikimedia.org/Ellora-full.jpg'
+            }]
+          }
+        }
+      }
+    })
+  }));
+  const elloraMarker = addedMarkers.find(m => m._place.name === 'Ellora Caves');
+  elloraMarker.openPopup();
+  const elloraDom = makePopupDom(elloraMarker);
+  triggerPopupOpen(elloraMarker, elloraDom);
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(fetchCalls.length, 2);
+  assert.match(fetchCalls[1], /iiurlwidth=500/);
+  assert.equal(elloraMarker._place.image, 'https://thumb.wikimedia.org/500px-Ellora.jpg');
+});
+
+test('image fetch failures and img load errors fall back gracefully and sync popup state', async () => {
+  const { addedMarkers, fetchCalls, setFetchImpl, triggerPopupOpen } = createHarness();
+
+  // Case 1: Network/API failure keeps fallback and allows retry later
+  setFetchImpl(async () => { throw new Error('Network offline'); });
+  const puriMarker = addedMarkers.find(m => m._place.name === 'Puri');
+  puriMarker.openPopup();
+  triggerPopupOpen(puriMarker, {
+    querySelector: sel => (sel === '.popup' ? { getAttribute: () => 'Puri' } : null)
+  });
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(puriMarker._place.image, undefined);
+  assert.equal(puriMarker._place._photoStatus, 'error');
+  assert.match(puriMarker._popupContent, /photo-fallback/);
+
+  // Retry succeeds once network recovers
+  setFetchImpl(async () => ({
+    ok: true,
+    json: async () => ({
+      title: 'Pattachitra',
+      thumbnail: { source: 'https://thumb.wikimedia.org/330px-Pattachitra.jpg' }
+    })
+  }));
+  triggerPopupOpen(puriMarker, {
+    querySelector: sel => (sel === '.popup' ? { getAttribute: () => 'Puri' } : null)
+  });
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(fetchCalls.length, 2);
+  assert.equal(puriMarker._place.image, 'https://thumb.wikimedia.org/330px-Pattachitra.jpg');
+
+  // Case 2: <img> fails to load after metadata succeeded -> switches open popup & cached content to fallback
+  const imgEl = {
+    complete: false,
+    naturalWidth: 0,
+    dataset: {},
+    _events: {},
+    addEventListener(type, fn) { (this._events[type] ||= []).push(fn); },
+    dispatchEvent(type) { (this._events[type] || []).forEach(fn => fn()); }
+  };
+  const photoContainer = {
+    classList: {
+      _set: new Set(['popup-photo']),
+      add(c) { this._set.add(c); },
+      contains(c) { return this._set.has(c); }
+    },
+    innerHTML: '<img src="broken">'
+  };
+  const creditEl = { textContent: 'Photo & text: Wikipedia — Pattachitra' };
+  const openDom = {
+    querySelector(sel) {
+      if (sel === '.popup') return { getAttribute: () => 'Puri' };
+      if (sel === '.popup-photo') return photoContainer;
+      if (sel === '.popup-photo img') return imgEl;
+      if (sel === '.popup-credit') return creditEl;
+      return null;
+    }
+  };
+  triggerPopupOpen(puriMarker, openDom);
+  imgEl.dispatchEvent('error');
+
+  assert.equal(photoContainer.classList.contains('photo-fallback'), true);
+  assert.match(photoContainer.innerHTML, /aria-hidden="true"/);
+  assert.equal(creditEl.textContent, 'Text: original');
+  assert.equal(puriMarker._place.image, '');
+  assert.equal(puriMarker._place._photoStatus, 'failed');
+  assert.match(puriMarker._popupContent, /photo-fallback/);
+  assert.doesNotMatch(puriMarker._popupContent, /<img\b/i);
 });
