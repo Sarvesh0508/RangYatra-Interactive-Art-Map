@@ -9,8 +9,9 @@ const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(rootDir, 'styles.css'), 'utf8');
 const app = fs.readFileSync(path.join(rootDir, 'app.js'), 'utf8');
 
-function createHarness() {
+function createHarness(options = {}) {
   const listeners = { document: {}, window: {} };
+  const rafQueue = [];
 
   function makeClassList(initial = []) {
     const set = new Set(initial);
@@ -151,8 +152,10 @@ function createHarness() {
     hasLayer(layer) { return Boolean(layer && popupOpen && layer === this._popup); },
     closePopup() {
       if (popupOpen) {
+        const closing = this._popup;
         popupOpen = false;
         this._popup = null;
+        if (closing) closing._map = null;
         (mapEvents.popupclose || []).forEach(fn => fn({}));
       }
     }
@@ -184,10 +187,17 @@ function createHarness() {
       const popupObj = {
         options: {},
         _source: null,
+        _map: null,
         _adjustPanCalls: 0,
         _el: null,
         getElement: () => popupObj._el,
-        _adjustPan() { popupObj._adjustPanCalls += 1; }
+        isOpen: () => Boolean(popupOpen && mapStub._popup === popupObj),
+        _adjustPan() {
+          if (!this._map) {
+            throw new TypeError("Cannot read properties of null (reading '_panAnim')");
+          }
+          popupObj._adjustPanCalls += 1;
+        }
       };
       const m = {
         coords,
@@ -198,8 +208,12 @@ function createHarness() {
         getPopup() { return popupObj; },
         isPopupOpen() { return popupOpen && mapStub._popup === popupObj; },
         openPopup() {
+          if (mapStub._popup && mapStub._popup !== popupObj) {
+            mapStub.closePopup();
+          }
           popupOpen = true;
           popupObj._source = m;
+          popupObj._map = mapStub;
           mapStub._popup = popupObj;
           return this;
         },
@@ -211,12 +225,20 @@ function createHarness() {
     }
   };
 
+  const scheduleRaf = fn => {
+    if (options.deferRaf) {
+      rafQueue.push(fn);
+      return rafQueue.length;
+    }
+    return fn();
+  };
+
   const win = {
     innerWidth: 1366,
     innerHeight: 768,
     scrollY: 0,
     matchMedia: () => ({ matches: false }),
-    requestAnimationFrame: fn => fn(),
+    requestAnimationFrame: scheduleRaf,
     addEventListener(type, fn) { (listeners.window[type] ||= []).push(fn); }
   };
 
@@ -240,7 +262,7 @@ function createHarness() {
     Array,
     Promise,
     setTimeout: fn => { fn(); return 1; },
-    requestAnimationFrame: fn => fn(),
+    requestAnimationFrame: scheduleRaf,
     console
   };
   vm.createContext(sandbox);
@@ -256,6 +278,12 @@ function createHarness() {
     mapStub,
     addedMarkers,
     fetchCalls,
+    flushRaf: () => {
+      while (rafQueue.length > 0) {
+        const fn = rafQueue.shift();
+        fn();
+      }
+    },
     setFetchImpl: fn => {
       fetchImpl = async url => {
         fetchCalls.push(url);
@@ -801,4 +829,84 @@ test('image fetch failures and img load errors fall back gracefully and sync pop
   assert.equal(puriMarker._place._photoStatus, 'failed');
   assert.match(puriMarker._popupContent, /photo-fallback/);
   assert.doesNotMatch(puriMarker._popupContent, /<img\b/i);
+});
+
+test('popup lifecycle guards _adjustPan when popup closes before rAF or image load executes', async () => {
+  const { mapStub, addedMarkers, fetchCalls, setFetchImpl, triggerPopupOpen, flushRaf } = createHarness({ deferRaf: true });
+
+  let resolveFetch;
+  setFetchImpl(() => new Promise(resolve => {
+    resolveFetch = () => resolve({
+      ok: true,
+      json: async () => ({
+        title: 'Khajuraho Group of Monuments',
+        thumbnail: { source: 'https://thumb.wikimedia.org/330px-Khajuraho.jpg', width: 330, height: 230 }
+      })
+    });
+  }));
+
+  function makePopupDom(marker) {
+    const imgEl = {
+      complete: false,
+      naturalWidth: 0,
+      dataset: {},
+      _events: {},
+      addEventListener(type, fn) { (this._events[type] ||= []).push(fn); },
+      removeEventListener(type, fn) {
+        this._events[type] = (this._events[type] || []).filter(f => f !== fn);
+      },
+      dispatchEvent(type) { (this._events[type] || []).forEach(fn => fn()); }
+    };
+    const popupRoot = { getAttribute: attr => (attr === 'data-place-name' ? marker._place.name : null) };
+    return {
+      imgEl,
+      querySelector(sel) {
+        if (sel === '.popup') return popupRoot;
+        if (sel === '.popup-photo img') return marker._place.image ? imgEl : null;
+        if (sel === '.leaflet-popup-close-button') return null;
+        return null;
+      }
+    };
+  }
+
+  const khajurahoMarker = addedMarkers.find(m => m._place.name === 'Khajuraho');
+  let setContentCalls = 0;
+  const origSetPopupContent = khajurahoMarker.setPopupContent.bind(khajurahoMarker);
+  khajurahoMarker.setPopupContent = content => {
+    setContentCalls += 1;
+    return origSetPopupContent(content);
+  };
+
+  // 1. Popup closes BEFORE popupopen rAF executes -> must not call _adjustPan or throw _panAnim TypeError
+  khajurahoMarker.openPopup();
+  const dom1 = makePopupDom(khajurahoMarker);
+  triggerPopupOpen(khajurahoMarker, dom1);
+  mapStub.closePopup();
+  assert.doesNotThrow(() => flushRaf());
+  assert.equal(khajurahoMarker.getPopup()._adjustPanCalls, 0);
+
+  // 2. Popup reopens while in-flight, resolves, then closes BEFORE ensureMarkerPhoto rAF and img load fire
+  khajurahoMarker.openPopup();
+  const dom2 = makePopupDom(khajurahoMarker);
+  triggerPopupOpen(khajurahoMarker, dom2);
+  assert.equal(fetchCalls.length, 1);
+  resolveFetch();
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(setContentCalls, 1);
+
+  // Close popup while ensureMarkerPhoto rAF and img load are pending
+  mapStub.closePopup();
+  assert.doesNotThrow(() => flushRaf());
+  assert.doesNotThrow(() => dom2.imgEl.dispatchEvent('load'));
+  assert.equal(khajurahoMarker.getPopup()._adjustPanCalls, 0);
+
+  // 3. Popup remains open and image loads normally -> _adjustPan executes cleanly
+  khajurahoMarker.openPopup();
+  const dom3 = makePopupDom(khajurahoMarker);
+  triggerPopupOpen(khajurahoMarker, dom3);
+  flushRaf();
+  const panBeforeLoad = khajurahoMarker.getPopup()._adjustPanCalls;
+  assert.ok(panBeforeLoad >= 1);
+  dom3.imgEl.dispatchEvent('load');
+  assert.equal(khajurahoMarker.getPopup()._adjustPanCalls, panBeforeLoad + 1);
 });

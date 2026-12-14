@@ -376,6 +376,18 @@ function applyPhotoFallback(popupEl, marker) {
   }
 }
 
+function adjustPopupPan(popupObj) {
+  if (
+    popupObj &&
+    popupObj._map === map &&
+    map.hasLayer(popupObj) &&
+    (typeof popupObj.isOpen !== "function" || popupObj.isOpen()) &&
+    typeof popupObj._adjustPan === "function"
+  ) {
+    popupObj._adjustPan();
+  }
+}
+
 function bindPopupMediaHandlers(popupEl, popupObj, marker) {
   const img = popupEl.querySelector(".popup-photo img");
   if (!img || img.dataset?.boundPhotoHandlers === "true") return;
@@ -394,9 +406,7 @@ function bindPopupMediaHandlers(popupEl, popupObj, marker) {
 
   onLoad = () => {
     cleanup();
-    if (typeof popupObj?._adjustPan === "function") {
-      popupObj._adjustPan();
-    }
+    adjustPopupPan(popupObj);
   };
   onError = () => {
     cleanup();
@@ -524,9 +534,7 @@ async function ensureMarkerPhoto(marker) {
     if (openEl) {
       bindPopupMediaHandlers(openEl, activePopup, marker);
     }
-    if (typeof activePopup?._adjustPan === "function") {
-      requestAnimationFrame(() => activePopup._adjustPan());
-    }
+    requestAnimationFrame(() => adjustPopupPan(activePopup));
   }
 }
 
@@ -536,9 +544,7 @@ map.on("popupopen", event => {
 
   // Adjust options for current viewport size
   Object.assign(event.popup.options, getPopupOptions());
-  if (typeof event.popup._adjustPan === "function") {
-    requestAnimationFrame(() => event.popup._adjustPan());
-  }
+  requestAnimationFrame(() => adjustPopupPan(event.popup));
 
   const placeName = popupEl.querySelector(".popup")?.getAttribute("data-place-name");
   const marker = event.popup._source || markers.find(item => item._place.name === placeName);
@@ -554,7 +560,11 @@ map.on("popupopen", event => {
   if (closeBtn) {
     closeBtn.setAttribute("aria-label", "Close popup");
     if (lastPopupTrigger && document.activeElement !== document.body) {
-      requestAnimationFrame(() => closeBtn.focus({ preventScroll: true }));
+      requestAnimationFrame(() => {
+        if (closeBtn.isConnected && map.hasLayer(event.popup)) {
+          closeBtn.focus({ preventScroll: true });
+        }
+      });
     }
   }
 });
